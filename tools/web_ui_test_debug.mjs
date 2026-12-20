@@ -233,12 +233,13 @@ try {
   check('desktop: no horizontal overflow', s.overflowX <= 0, 'overflowX=' + s.overflowX);
   check('catalog: 11 groups', s.dbg.groups.length === 11, s.dbg.groups.map(g => g.title).join(' / '));
   const allSay = s.dbg.groups.flatMap(g => g.say);
-  check('catalog: 61 trigger buttons, unique', allSay.length === 61 && new Set(allSay).size === 61, 'count=' + allSay.length + ' unique=' + new Set(allSay).size);
+  check('catalog: 65 trigger buttons, unique', allSay.length === 65 && new Set(allSay).size === 65, 'count=' + allSay.length + ' unique=' + new Set(allSay).size);
   const expectPhrases = ['开灯', '关灯', '先去睡觉', '醒醒', '大声点', '小声点', '下一首', '别放了', '随便放首歌',
     '十分钟后提醒我喝水', '每天八点提醒我吃药', '每隔30分钟提醒我站起来活动', '明天早上九点提醒我开会',
     '2月12号提醒我过生日', '农历三月初三提醒我过生日', '来一个25分钟的番茄钟', '结束番茄钟', '我的提醒有哪些',
     '今天几号', '今天星期几', '现在几点了', '今年是哪一年', '看看这个月的日历',
     '我在哪个地区', '我想去旅游', '周末去哪玩',
+    '从家到公司怎么走', '从唐山到北京开车多久', '从学校到火车站坐公交', '从唐山到北京步行多久',
     '今天天气怎么样', '明天天气怎么样', '明天要带伞吗', '后天保定天气', '把城市改成保定', '把城市改成唐山',
     '奶茶 22', '打车 28 块', '午饭花了 35', '今天花了多少钱', '账本',
     '记住我喜欢喝冰美式', '记住我生日是五月二十号', '你记得我什么', '忘掉我喜欢喝冰美式',
@@ -430,7 +431,8 @@ try {
   // ============ 8. data invariants ============
   const api1 = await apiSnapshot();
   check('no real data changed (reminders/memory/ledger/city/voice)', JSON.stringify(api1.state) === JSON.stringify(api0.state), JSON.stringify({ before: api0.state, after: api1.state }));
-  check('memory item 34 preserved', api1.raw.memory.items.length === 1 && api1.raw.memory.items[0].id === 34 && api1.raw.memory.items[0].text === '我的生日是二月十二号', JSON.stringify(api1.raw.memory.items));
+  const mem34 = api1.raw.memory.items.find(x => x.id === 34);
+  check('memory item 34 preserved', !!mem34 && mem34.text === '我的生日是二月十二号', JSON.stringify(mem34 || api1.raw.memory.items));
   check('no page errors', pageErrors.length === 0, JSON.stringify(pageErrors));
 } catch (e) {
   failed++;

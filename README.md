@@ -26,6 +26,7 @@
 - 联网搜索 / 股票指数 / 实时金价汇率（免 Key，模板直答 + 搜索总结）
 - 小游戏 / 哄睡：猜拳三局两胜、猜数字、睡前故事、冷笑话
 - 地区查询 + 离线景点旅游推荐
+- 高德地图路径规划：驾车 / 公交 / 步行口播距离、耗时、主要道路与换乘（需在 `server/.env` 配置 `AMAP_KEY`，未配置走兜底话术）
 - 点歌：默认歌单 + 自定义音乐文件夹（多目录递归扫描、模糊找歌）
 - 四首特殊歌（专属台词）：**原神启动**（整屏 logo + 循环播放直到打断）、我是救世主、我想去月球、可以自由一点吗
 - 放歌中语音控制 / 直接打断聊天 / 网页打字打断，音乐几乎不断音
@@ -43,7 +44,7 @@
 - 好感度系统：夸/凶/记账/天气影响分值，三档表情与语气联动
 
 **网页控制台**（`http://电脑IP:8000/`）
-- 线上聊天（可切浏览器直连阿里云，Key 只存 localStorage）/ 控制聊天 / 状态 / 账本 / 设置（城市、音色、音乐文件夹、提醒日历、长期记忆、人设）/ 调试（11 组 61 条一键触发指令，可切「推给板子 / 只测大脑」看原始 JSON）
+- 线上聊天（可切浏览器直连阿里云，Key 只存 localStorage）/ 控制聊天 / 状态 / 账本 / 设置（城市、音色、音乐文件夹、提醒日历、长期记忆、人设）/ 调试（11 组 65 条一键触发指令，可切「推给板子 / 只测大脑」看原始 JSON）
 
 ---
 
@@ -59,7 +60,7 @@ firmware_mp/         板端 MicroPython 固件
 server/              PC 大脑
   brain.py           HTTP :8000；ASR → 路由 → LLM → TTS；/voice/stream、/audio、/cmd、/status…
   ledger.py  weather.py  settings.py  memory.py  reminders.py  anniversary.py
-  clock_qa.py  travel.py  games.py  websearch.py  song_specials.py  mood.py  widgets.py
+  clock_qa.py  travel.py  nav.py  games.py  websearch.py  song_specials.py  mood.py  widgets.py
   persona.txt        人设提示词（可改）
   web/               网页控制台（无构建，原生 JS）
   .env.example       → 复制为 .env 填 DASHSCOPE_API_KEY
@@ -119,7 +120,7 @@ tools\.venv\Scripts\python.exe tools\push_file.py firmware_mp\main.py
 推完在串口工具里按 `Ctrl-D` 软重启，看到 `SCREEN ready` → `WIFI OK` → `READY` → `MIC ready` 即可。
 
 ### 3. 配置大脑
-1. 复制 `server/.env.example` 为 `server/.env`，填入 `DASHSCOPE_API_KEY=sk-你的key`。
+1. 复制 `server/.env.example` 为 `server/.env`，填入 `DASHSCOPE_API_KEY=sk-你的key`；想用路径规划再填 `AMAP_KEY=你的高德Web服务Key`（可选，不配则导航句走兜底话术）。
 2. （可选）编辑 `server/persona.txt` 改人设；把 mp3 放进 `qwDXJ/mp3/`（特殊歌需命名为 `原神启动.mp3`、`我想当救世主.mp3`、`去月球.mp3`、`我想自由.mp3`，或同名的 `.wav/.flac` 等）。
 3. 双击 `server/启动大脑.bat`（或 `tools\.venv\Scripts\python.exe server\brain.py`），看到 `brain starting ... listen : 0.0.0.0:8000` 和 `[warm] songs + canned tts ready`。
 4. 浏览器打开 `http://localhost:8000/` 使用网页控制台；手机连同一热点用 `http://电脑热点IP:8000/`。
@@ -133,6 +134,7 @@ tools\.venv\Scripts\python.exe tools\push_file.py firmware_mp\main.py
 - 「每天八点提醒我吃药」「2月12号提醒我生日」
 - 「记住我喜欢喝冰美式」「你记得我什么」
 - 「贵州茅台股价」「今天有什么新闻」
+- 「从家到公司怎么走」「从唐山到北京开车多久」（需配置 `AMAP_KEY`）
 - 「来玩猜拳」「猜数字」「讲个睡前故事」
 - 「先去睡觉」→「醒醒，醒醒」（或按 BOOT 键）
 
@@ -174,6 +176,7 @@ tools\.venv\Scripts\python.exe tools\test_clock_travel.py
 tools\.venv\Scripts\python.exe tools\test_games.py
 tools\.venv\Scripts\python.exe tools\test_songs.py
 tools\.venv\Scripts\python.exe tools\test_websearch.py
+tools\.venv\Scripts\python.exe tools\test_nav.py
 tools\.venv\Scripts\python.exe tools\_b2_test.py        # 需要大脑已启动，测流式 /voice/stream
 
 # 网页 UI 回归（需要 Node + Playwright；会启动浏览器）

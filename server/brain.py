@@ -67,6 +67,7 @@ import games
 import ledger
 import memory
 import mood
+import nav
 import reminders
 import settings
 import song_specials
@@ -338,6 +339,7 @@ ASR_PROMPT = ("以下是普通话日常对话，常用指令：开灯、关灯�
               "常用记忆：记住我喜欢喝冰美式、记住我生日是五月二十号、你记得我什么、忘掉。"
               "常用时间：今天几号、今天星期几、现在几点。"
               "常用出行：我想去旅游、我在哪个地区、我现在在保定。"
+              "常用出行：从家到公司怎么走、从唐山到北京开车多久、从学校到火车站坐公交。"
               "常用唤醒：醒醒、小千千、千千、醒一醒、快醒醒、起床、起床啦、别睡了、起来了。"
               "常用联网：今天有什么新闻、贵州茅台股价、今天大盘怎么样、帮我搜一下马斯克是谁。"
               "常用互动：来玩猜拳、猜数字、讲个睡前故事、讲个笑话、不玩了。"
@@ -420,6 +422,8 @@ def transcribe_local(path):
                      "常用时间：今天几号、今天星期几、现在几点。", "常用时间", "今天几号", "今天星期几", "现在几点",
                      "常用出行：我想去旅游、我在哪个地区、我现在在保定。", "常用出行",
                      "我想去旅游", "我在哪个地区", "我现在在保定",
+                     "常用出行：从家到公司怎么走、从唐山到北京开车多久、从学校到火车站坐公交。",
+                     "从家到公司怎么走", "从唐山到北京开车多久", "从学校到火车站坐公交",
                      "常用唤醒：醒醒、小千千、千千、醒一醒、快醒醒、起床、起床啦、别睡了、起来了。",
                      "常用唤醒", "起床啦", "别睡了", "醒一醒", "快醒醒",
                      "常用联网：今天有什么新闻、贵州茅台股价、今天大盘怎么样、帮我搜一下马斯克是谁。",
@@ -1853,6 +1857,31 @@ def _memory_voice_result(result, parsed, timing=None):
     return result
 
 
+def _nav_result(result, text, timing=None):
+    parsed = nav.parse_route(text) or {}
+    result["kind"] = "nav"
+    timing = timing if timing is not None else {}
+    t = time.time()
+    city = settings.get_city()
+    try:
+        info = nav.plan_route(text, city=city)
+    except Exception as e:
+        print("[nav] fail %r" % (nav.scrub_error(e),), flush=True)
+        info = {"ok": False, "mode": parsed.get("mode", ""), "label": parsed.get("label", ""),
+                "from": parsed.get("from", ""), "to": parsed.get("to", ""),
+                "distance_m": 0, "duration_s": 0, "summary": "", "transfers": None,
+                "first_line": "", "lines": [], "roads": [], "cached": False,
+                "err": nav.scrub_error(e), "reply": nav.NET_FAIL_LINES[0]}
+    timing["nav"] = _ms(t)
+    result["nav"] = {k: v for k, v in info.items() if k != "reply"}
+    reply = info.get("reply") or nav.NET_FAIL_LINES[0]
+    print("[nav] %s->%s mode=%s ok=%s err=%s -> %s" % (
+        info.get("from"), info.get("to"), info.get("mode"), info.get("ok"),
+        info.get("err", ""), reply[:70]), flush=True)
+    add_tts(result, reply)
+    return result
+
+
 def process_text(text, playing=False, sleeping=False, timing=None, web=False):
     global _last_song
     text = to_simplified((text or "").strip())
@@ -2000,6 +2029,9 @@ def process_text(text, playing=False, sleeping=False, timing=None, web=False):
             rec["origin"], rec["area"], rec["prefs"], [x["name"] for x in rec["spots"]]), flush=True)
         add_tts(result, rec["reply"])
         return result
+
+    if nav.parse_route(text):
+        return _nav_result(result, text, timing)
 
     sw = _city_switch_intent(text)
     if sw:
