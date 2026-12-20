@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffe3ef">
+  <title>小千千 · 千问大小姐</title>
+  <link rel="icon" type="image/png" href="avatar.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div class="brand">
+        <img class="brand-avatar" src="avatar.png" alt="小千千">
+        <div class="brand-text">
+          <h1>小千千</h1>
+          <p>千问大小姐 · 线上聊天 &amp; 板子控制台</p>
+        </div>
+      </div>
+      <nav class="tabs" id="tabs" aria-label="页面模式">
+        <button class="tab on" type="button" data-tab="chat">线上聊天</button>
+        <button class="tab" type="button" data-tab="control">控制聊天</button>
+        <button class="tab" type="button" data-tab="status">状态</button>
+        <button class="tab" type="button" data-tab="ledger">账本</button>
+        <button class="tab" type="button" data-tab="settings">设置</button>
+        <button class="tab" type="button" data-tab="debug">调试</button>
+      </nav>
+      <div class="pills" aria-live="polite">
+        <span class="pill offline" id="pill-online"><i class="dot"></i><span>连接中…</span></span>
+        <span class="pill" id="pill-mode">待机中</span>
+        <span class="pill" id="pill-lamp">台灯 关</span>
+        <span class="pill" id="pill-vol">音量 正常</span>
+        <span class="pill" id="pill-mood">好感 —</span>
+      </div>
+    </header>
+
+    <!-- ==================== 线上聊天 ==================== -->
+    <main class="layout view" id="view-chat">
+      <section class="card chat-card" aria-label="线上聊天">
+        <div class="card-head">
+          <div>
+            <h2>线上聊天</h2>
+            <p class="sub">三种陪聊方式：本地服务（与板子共享记忆）· 阿里云直连（不开服务也能聊）· 给板子发消息（她开口念给你听）</p>
+          </div>
+          <div class="head-actions">
+            <button class="ghost-btn" id="btn-cloud" type="button">云直连设置</button>
+            <button class="ghost-btn" id="btn-reset" type="button">清空对话</button>
+          </div>
+        </div>
+
+        <div class="route-bar">
+          <span class="route-label">聊天方式</span>
+          <div class="seg" id="route-seg" role="group" aria-label="聊天方式">
+            <button type="button" class="seg-btn on" data-route="auto">自动</button>
+            <button type="button" class="seg-btn" data-route="service">本地服务</button>
+            <button type="button" class="seg-btn" data-route="cloud">阿里云直连</button>
+          </div>
+          <span class="route-chip" id="route-chip">检测中…</span>
+        </div>
+
+        <div class="chat" id="chat" aria-live="polite"></div>
+
+        <div class="chips" id="chips" aria-label="快捷聊天"></div>
+
+        <form class="composer" id="form" autocomplete="off">
+          <input id="input" type="text" maxlength="200" placeholder="和小千千说点什么…（例如：讲个笑话、夸夸我、开灯、放《牢大》）">
+          <button class="send-btn" id="send" type="submit">发送</button>
+        </form>
+      </section>
+
+      <aside class="card stage-card" aria-label="小千千立绘">
+        <div class="stage-frame">
+          <img class="stage-art" src="xiaoqianqian.jpg" alt="千问大小姐 小千千">
+        </div>
+        <div class="stage-bubble">
+          <span class="stage-name">小千千</span>
+          <p id="stage-line">正在看看电脑上的服务开没开……</p>
+        </div>
+        <div class="stage-badges">
+          <span class="badge" id="badge-service"><i class="dot"></i>本地服务</span>
+          <span class="badge" id="badge-cloud"><i class="dot"></i>云直连</span>
+          <span class="badge" id="badge-board"><i class="dot"></i>板子</span>
+        </div>
+      </aside>
+    </main>
+
+    <!-- ==================== 控制聊天 ==================== -->
+    <main class="layout view hidden" id="view-control">
+      <section class="card panel-card" aria-label="控制聊天">
+        <div class="card-head">
+          <div>
+            <h2>控制聊天</h2>
+            <p class="sub">用按钮或一句话直接指挥板子上的小千千：开灯、放歌、调音量、睡觉、叫醒</p>
+          </div>
+          <span class="route-chip" id="ctrl-state">等待状态…</span>
+        </div>
+
+        <div class="ctrl-grid">
+          <div class="group">
+            <div class="group-title">台灯</div>
+            <div class="btn-row two">
+              <button class="cmd-btn" type="button" data-say="开灯" data-state="lamp:1">开灯</button>
+              <button class="cmd-btn" type="button" data-say="关灯" data-state="lamp:0">关灯</button>
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="group-title">休息</div>
+            <div class="btn-row two">
+              <button class="cmd-btn" type="button" data-say="先去睡觉" data-state="sleeping">去睡觉</button>
+              <button class="cmd-btn" type="button" data-say="醒醒" data-cta="sleeping">叫醒她</button>
+            </div>
+          </div>
+
+          <div class="group span2">
+            <div class="group-title">音乐 <span class="group-note" id="now-playing">未在放歌</span></div>
+            <div class="btn-row two">
+              <button class="cmd-btn" type="button" data-say="下一首">下一首</button>
+              <button class="cmd-btn" type="button" data-say="别放了" data-state="playing">停止播放</button>
+              <button class="cmd-btn" type="button" data-say="大声点">大声点</button>
+              <button class="cmd-btn" type="button" data-say="小声点">小声点</button>
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="group-title">点歌</div>
+            <div class="song-list" id="songs"></div>
+          </div>
+
+          <div class="group">
+            <div class="group-title">给板子发消息 <span class="group-note" id="board-note">板子在线时约 0.5 秒送达</span></div>
+            <form class="board-form" id="board-form" autocomplete="off">
+              <input id="board-input" type="text" maxlength="120" placeholder="例如：开灯、放《牢大》、讲个笑话">
+              <button class="send-btn small" id="board-send" type="submit">发给她</button>
+            </form>
+            <div class="board-log" id="board-log" aria-live="polite">
+              <div class="log-empty" id="board-empty">还没有给板子发过消息。说一句「开灯」「放《牢大》」试试。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="card stage-card" aria-label="小千千立绘">
+        <div class="stage-frame">
+          <img class="stage-art" src="xiaoqianqian.jpg" alt="千问大小姐 小千千">
+        </div>
+        <div class="stage-bubble">
+          <span class="stage-name">小千千</span>
+          <p id="ctrl-line">正在看看板子在不在线……</p>
+        </div>
+        <div class="stage-badges">
+          <span class="badge" id="badge-board2"><i class="dot"></i>板子在线</span>
+          <span class="badge" id="badge-queue2"><i class="dot"></i>本地服务</span>
+        </div>
+        <p class="foot-note">手机连同一个 WiFi / 热点，浏览器打开 <b id="lan-url">本页地址</b> 也能控制小千千。网页说的话和板子语音共享记忆。</p>
+      </aside>
+    </main>
+
+    <!-- ==================== 状态面板 ==================== -->
+    <main class="layout view hidden" id="view-status">
+      <section class="card panel-card" aria-label="状态面板">
+        <div class="card-head">
+          <div>
+            <h2>状态面板</h2>
+            <p class="sub">小千千、板子和屏幕数据的实时状态，每 1.5 秒自动刷新</p>
+          </div>
+          <span class="route-chip" id="st-chip">等待状态…</span>
+        </div>
+
+        <div class="stat-grid">
+          <div class="stat-tile">
+            <div class="stat-label">板子</div>
+            <div class="stat-value" id="st-board">—</div>
+            <div class="stat-sub" id="st-board-sub">—</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">台灯</div>
+            <div class="stat-value" id="st-lamp">—</div>
+            <div class="stat-sub" id="st-lamp-sub">—</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">音量</div>
+            <div class="stat-value" id="st-vol">—</div>
+            <div class="stat-sub" id="st-vol-sub">-1 / 0 / +1 三档</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">正在播放</div>
+            <div class="stat-value" id="st-song">—</div>
+            <div class="stat-sub" id="st-song-sub">—</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">待执行指令</div>
+            <div class="stat-value" id="st-queued">—</div>
+            <div class="stat-sub">板子每 0.6 秒取一次</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">天气</div>
+            <div class="stat-value" id="st-weather">—</div>
+            <div class="stat-sub" id="st-weather-sub">—</div>
+          </div>
+        </div>
+
+        <div class="mood-box">
+          <div class="mood-head">
+            <span class="group-title">好感度 <span class="group-note" id="st-mood-level">—</span></span>
+            <span class="mood-val" id="st-mood-val">—</span>
+          </div>
+          <div class="mood-track"><div class="mood-fill" id="st-mood-fill"></div></div>
+          <p class="sub" id="st-mood-hint">普通聊天 +1 · 夸她 +2 · 凶她 -5 · 天气 +1 · 记账 +2；跨天每天向 60 回落 8 点</p>
+        </div>
+
+        <div class="stat-grid two tight">
+          <div class="stat-tile">
+            <div class="stat-label">今日花费</div>
+            <div class="stat-value" id="st-lg-today">—</div>
+            <div class="stat-sub" id="st-lg-today-sub">—</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">本月累计</div>
+            <div class="stat-value" id="st-lg-month">—</div>
+            <div class="stat-sub" id="st-lg-month-sub">—</div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="card panel-card" aria-label="连接信息">
+        <div class="group-title">网络与访问</div>
+        <div class="info-row"><span>电脑 / 手机访问</span><code id="st-lan">—</code></div>
+        <div class="info-row"><span>板子 IP</span><code id="st-board-ip">—</code></div>
+        <div class="info-row"><span>对话模型</span><code id="st-model">—</code></div>
+        <div class="info-row"><span>音色</span><code id="st-voice">—</code></div>
+        <div class="info-row"><span>城市</span><code id="st-city">—</code></div>
+        <div class="btn-row two">
+          <button class="ghost-btn" id="st-copy" type="button">复制局域网地址</button>
+          <button class="ghost-btn" id="st-cloud-open" type="button">云直连设置</button>
+        </div>
+        <p class="foot-note">手机连同一个热点，浏览器打开 <b>http://电脑IP:8000/</b> 就能用全部页面。板子状态在空闲 / 放歌暂停时随 <b>/cmd</b> 轮询回来，约有 0.5 秒延迟。</p>
+        <p class="sub" id="st-copy-msg"></p>
+      </aside>
+    </main>
+
+    <!-- ==================== 账本 ==================== -->
+    <main class="layout single view hidden" id="view-ledger">
+      <section class="card panel-card" aria-label="账本">
+        <div class="card-head">
+          <div>
+            <h2>账本</h2>
+            <p class="sub">语音说「奶茶 22」「午饭花了 35」会记到这里；在网页记一笔同样 +2 好感</p>
+          </div>
+          <button class="ghost-btn" id="ledger-refresh" type="button">刷新</button>
+        </div>
+
+        <div class="stat-grid two tight">
+          <div class="stat-tile">
+            <div class="stat-label">今日合计</div>
+            <div class="stat-value" id="lg-today">¥0</div>
+            <div class="stat-sub" id="lg-today-sub">0 笔</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">本月累计</div>
+            <div class="stat-value" id="lg-month">¥0</div>
+            <div class="stat-sub" id="lg-month-sub">0 笔</div>
+          </div>
+        </div>
+
+        <div class="group-title spaced">本月分类 <span class="group-note" id="lg-cat-note">—</span></div>
+        <div class="cat-list" id="lg-cats"></div>
+
+        <div class="group-title spaced">记一笔</div>
+        <form class="ledger-form" id="ledger-form" autocomplete="off">
+          <input id="lg-item" type="text" maxlength="24" placeholder="项目，例如：奶茶">
+          <input id="lg-amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="金额">
+          <button class="send-btn small" type="submit" id="lg-add">记下来</button>
+        </form>
+        <p class="sub" id="lg-msg"></p>
+
+        <div class="group-title spaced">全部记录 <span class="group-note" id="lg-count">0 笔</span></div>
+        <div class="ledger-list" id="lg-list"></div>
+      </section>
+    </main>
+
+    <!-- ==================== 设置 ==================== -->
+    <main class="layout single view hidden" id="view-settings">
+      <section class="card panel-card" aria-label="设置">
+        <div class="card-head">
+          <div>
+            <h2>设置</h2>
+            <p class="sub">城市、音色、音量、主动关怀提醒、长期记忆、人设；保存后立刻生效，不用重启大脑</p>
+          </div>
+          <span class="route-chip" id="set-chip">未加载</span>
+        </div>
+
+        <div class="set-grid">
+          <div class="set-block">
+            <div class="group-title">城市 <span class="group-note" id="set-city-cur">—</span></div>
+            <p class="sub">天气、带伞提醒和屏幕天气图标都跟随这个城市，保存时联网确认城市存在。</p>
+            <form class="set-form" id="set-city-form" autocomplete="off">
+              <input id="set-city" type="text" maxlength="16" placeholder="例如：唐山 / 保定">
+              <button class="send-btn small" type="submit">保存城市</button>
+            </form>
+            <p class="sub set-msg" id="set-city-msg"></p>
+          </div>
+
+          <div class="set-block">
+            <div class="group-title">音色 <span class="group-note" id="set-voice-cur">—</span></div>
+            <p class="sub">小千千说话的声音，下一次合成生效（之前已缓存的句子仍可能是旧音色）。</p>
+            <form class="set-form" id="set-voice-form" autocomplete="off">
+              <select id="set-voice" aria-label="音色"></select>
+              <button class="send-btn small" type="submit">保存音色</button>
+            </form>
+            <p class="sub set-msg" id="set-voice-msg"></p>
+          </div>
+
+          <div class="set-block">
+            <div class="group-title">音乐文件夹 <span class="group-note" id="set-music-cur">—</span></div>
+            <p class="sub">除默认歌单 qwDXJ/mp3 外，再扫描这个文件夹（含子文件夹）里的 mp3/wav/flac 等；多个文件夹用分号隔开，留空恢复只扫默认歌单。</p>
+            <form class="set-form" id="set-music-form" autocomplete="off">
+              <input id="set-music" type="text" maxlength="300" placeholder="例如：D:\Music">
+              <button class="send-btn small" type="submit">保存并扫描</button>
+            </form>
+            <p class="sub set-msg" id="set-music-msg"></p>
+          </div>
+
+          <div class="set-block">
+            <div class="group-title">音量 <span class="group-note" id="set-vol-cur">—</span></div>
+            <p class="sub">通过板子命令调节（-1 / 0 / +1 三档），板子离线时会提示送不到。</p>
+            <div class="btn-row three">
+              <button class="cmd-btn" type="button" data-setvol="-1">小声点</button>
+              <button class="cmd-btn" type="button" data-setvol="0">正常</button>
+              <button class="cmd-btn" type="button" data-setvol="1">大声点</button>
+            </div>
+            <p class="sub set-msg" id="set-vol-msg"></p>
+          </div>
+
+          <div class="set-block">
+            <div class="group-title">云直连（浏览器本地）</div>
+            <p class="sub">不开本地服务时的备用聊天通道，API Key 只保存在当前浏览器 localStorage，不会写进网页。</p>
+            <div class="btn-row">
+              <button class="ghost-btn" id="set-cloud-open" type="button">打开云直连设置</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="set-block spaced" id="rem-care">
+          <div class="group-title">主动关怀 · 定时提醒 <span class="group-note" id="rem-note">未加载</span></div>
+          <p class="sub">久坐送奶茶和下班拦截由大脑按点主动播报（板子在线且没睡着才会推，屏幕会切到对应表情）；也可以说「每天八点提醒我吃药」「每隔一小时提醒我喝水」「明天早上九点提醒我开会」「农历三月初三提醒我过生日」「我的提醒有哪些」，或在这里添加自己的提醒。日期默认按公历，只有明确说「农历」才按农历算。</p>
+          <div class="mini-cal" id="mini-cal">
+            <div class="mc-head">
+              <div class="mc-title">小日历 <span class="group-note" id="mc-month">—</span></div>
+              <div class="mc-nav">
+                <button class="mc-btn" type="button" data-cal-nav="-1" aria-label="上个月">‹</button>
+                <button class="mc-btn" type="button" data-cal-nav="0">今天</button>
+                <button class="mc-btn" type="button" data-cal-nav="1" aria-label="下个月">›</button>
+              </div>
+            </div>
+            <div class="mc-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+            <div class="mc-grid" id="mc-grid"></div>
+            <p class="sub mc-detail" id="mc-detail"></p>
+          </div>
+          <div class="care-grid">
+            <div class="care-card">
+              <div class="group-title">久坐送奶茶 <span class="group-note" id="rem-sed-state">—</span></div>
+              <p class="sub">活跃时段内每隔一段时间喊你喝奶茶/歇一下，屏幕切到递奶茶表情。</p>
+              <div class="care-row">
+                <label class="check-row"><input type="checkbox" id="rem-sed-enabled"> 开启</label>
+                <label class="care-field" for="rem-sed-min">每隔 <input id="rem-sed-min" type="number" min="1" max="1440" step="5"> 分钟</label>
+              </div>
+              <div class="care-row">
+                <label class="care-field" for="rem-sed-start">活跃 <input id="rem-sed-start" type="time"> 到 <input id="rem-sed-end" type="time"></label>
+              </div>
+              <div class="btn-row two">
+                <button class="ghost-btn" id="rem-sed-fire" type="button">试播一次</button>
+                <button class="send-btn small" id="rem-sed-save" type="button">保存久坐设置</button>
+              </div>
+              <p class="sub set-msg" id="rem-sed-msg"></p>
+            </div>
+            <div class="care-card">
+              <div class="group-title">下班拦截 <span class="group-note" id="rem-off-state">—</span></div>
+              <p class="sub">到点傲娇喊「不许加班啦」，每 20 分钟再催一次（4 小时窗口内），直到点「今晚放过」或关闭。</p>
+              <div class="care-row">
+                <label class="check-row"><input type="checkbox" id="rem-off-enabled"> 开启</label>
+                <label class="care-field" for="rem-off-time">每天 <input id="rem-off-time" type="time"></label>
+              </div>
+              <div class="btn-row two">
+                <button class="ghost-btn" id="rem-off-dismiss" type="button">今晚放过</button>
+                <button class="ghost-btn" id="rem-off-fire" type="button">试播一次</button>
+              </div>
+              <div class="btn-row">
+                <button class="send-btn small" id="rem-off-save" type="button">保存下班设置</button>
+              </div>
+              <p class="sub set-msg" id="rem-off-msg"></p>
+            </div>
+          </div>
+
+          <div class="care-add">
+            <div class="group-title">添加自定义提醒</div>
+            <form class="set-form rem-form" id="rem-add-form" autocomplete="off">
+              <select id="rem-kind" aria-label="提醒类型">
+                <option value="once">倒计时一次</option>
+                <option value="daily">每天定时</option>
+                <option value="interval">每隔几分钟</option>
+                <option value="pomodoro">番茄钟</option>
+                <option value="annual">每年生日/纪念日</option>
+              </select>
+              <label class="care-field" for="rem-title">标题 <input id="rem-title" type="text" maxlength="16" placeholder="如 吃药"></label>
+              <label class="care-field" id="rem-message-wrap" for="rem-message">播报 <input id="rem-message" type="text" maxlength="120" placeholder="如 该吃药啦"></label>
+              <div class="care-field hidden" id="rem-annual-wrap">
+                <select id="rem-occasion" aria-label="每年提醒类型">
+                  <option value="birthday">生日</option>
+                  <option value="anniversary">纪念日</option>
+                  <option value="custom">自定义</option>
+                </select>
+                <input id="rem-month" type="number" min="1" max="12" step="1" value="1" aria-label="月份"> 月
+                <input id="rem-day" type="number" min="1" max="31" step="1" value="1" aria-label="日期"> 日
+                <label class="check-row rem-lunar"><input type="checkbox" id="rem-lunar"> 农历</label>
+              </div>
+              <label class="care-field" id="rem-num-wrap" for="rem-num"><span id="rem-num-label">几分钟后</span> <input id="rem-num" type="number" min="1" max="10080" step="1" value="10"></label>
+              <label class="care-field" id="rem-time-wrap" for="rem-time">时间 <input id="rem-time" type="time"></label>
+              <label class="care-field" id="rem-start-wrap" for="rem-start">开始 <input id="rem-start" type="time"></label>
+              <label class="care-field" id="rem-end-wrap" for="rem-end">结束 <input id="rem-end" type="time"></label>
+              <label class="care-field" id="rem-rest-wrap" for="rem-rest">休息 <input id="rem-rest" type="number" min="1" max="60" step="1" value="5"> 分钟</label>
+              <button class="send-btn small" type="submit">添加提醒</button>
+            </form>
+            <p class="sub set-msg" id="rem-add-msg"></p>
+          </div>
+
+          <div class="group-title spaced">全部提醒 <span class="group-note" id="rem-count">—</span></div>
+          <div class="care-list" id="rem-list"></div>
+          <p class="sub set-msg" id="rem-msg"></p>
+        </div>
+
+        <div class="set-block spaced" id="mem-block">
+          <div class="group-title">长期记忆 <span class="group-note" id="mem-note">未加载</span></div>
+          <p class="sub">小千千会记住关于用户的偏好、重要日期、作息和习惯（存在 server/memory.db，聊天时自动参考，也会从「我喜欢…」「我每天…」这类话里自动记下来）。可以对她说「记住我喜欢喝冰美式」「你记得我什么」「忘掉…」，也可以在这里增删。</p>
+          <form class="set-form rem-form mem-form" id="mem-add-form" autocomplete="off">
+            <select id="mem-kind" aria-label="记忆分类">
+              <option value="pref">偏好</option>
+              <option value="date">重要日期</option>
+              <option value="routine">作息</option>
+              <option value="fact">其他</option>
+            </select>
+            <label class="care-field" for="mem-text">内容 <input id="mem-text" type="text" maxlength="60" placeholder="如 我喜欢喝冰美式 / 我生日是5月20号"></label>
+            <button class="send-btn small" type="submit">添加记忆</button>
+          </form>
+          <p class="sub set-msg" id="mem-add-msg"></p>
+          <div class="care-list" id="mem-list"></div>
+          <p class="sub set-msg" id="mem-msg"></p>
+        </div>
+
+        <div class="set-block spaced">
+          <div class="group-title">人设提示词 <span class="group-note" id="set-persona-note">—</span></div>
+          <p class="sub">保存在 server/persona.txt，保存后下一条回复就按新人设说话；最多 8000 字。</p>
+          <textarea id="set-persona" rows="11" spellcheck="false" placeholder="加载中…"></textarea>
+          <div class="modal-actions">
+            <button class="ghost-btn danger" id="set-persona-reset" type="button">恢复默认人设</button>
+            <button class="send-btn" id="set-persona-save" type="button">保存人设</button>
+          </div>
+          <p class="sub set-msg" id="set-persona-msg"></p>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== 调试 ==================== -->
+    <main class="layout single view hidden" id="view-debug">
+      <section class="card panel-card" aria-label="调试">
+        <div class="card-head">
+          <div>
+            <h2>调试</h2>
+            <p class="sub">一键发送各种规则触发指令，看大脑怎么识别、返回了什么；不想打扰板子就切到「只测大脑」</p>
+          </div>
+          <span class="route-chip" id="dbg-state">等待状态…</span>
+        </div>
+
+        <div class="dbg-bar">
+          <div class="dbg-mode-wrap">
+            <span class="route-label">发送方式</span>
+            <div class="seg" id="dbg-mode" role="group" aria-label="发送方式">
+              <button type="button" class="seg-btn on" data-dbg-mode="board">推给板子 /web/send</button>
+              <button type="button" class="seg-btn" data-dbg-mode="brain">只测大脑 /text</button>
+            </div>
+          </div>
+          <span class="route-chip" id="dbg-mode-note">会推给板子念出来，并写入对话记忆</span>
+        </div>
+
+        <form class="dbg-form" id="dbg-form" autocomplete="off">
+          <input id="dbg-input" type="text" maxlength="120" placeholder="自定义一条指令，例如：今天几号">
+          <button class="send-btn small" id="dbg-send" type="submit">发送</button>
+        </form>
+        <p class="sub dbg-hint">提醒 / 记账 / 记忆 / 改城市 等指令会改动真实数据（可去「设置」「账本」清理）；聊天类会调用大模型；红色分组里的危险操作点了还会二次确认。</p>
+
+        <div class="dbg-catalog" id="dbg-catalog">
+          <div class="dbg-group">
+            <div class="group-title">基础控制 <span class="group-note">板子动作</span></div>
+            <p class="dbg-group-note">推给板子会马上开灯、放歌、睡觉；只测大脑时看返回的 action。「醒醒」只在睡觉中生效，醒着点会落到普通聊天。</p>
+            <div class="dbg-btns">
+              <button class="dbg-btn" type="button" data-dbg-say="开灯">开灯</button>
+              <button class="dbg-btn" type="button" data-dbg-say="关灯">关灯</button>
+              <button class="dbg-btn" type="button" data-dbg-say="先去睡觉">先去睡觉</button>
+              <button class="dbg-btn" type="button" data-dbg-say="醒醒">醒醒</button>
+              <button class="dbg-btn" type="button" data-dbg-say="大声点">大声点</button>
+              <button class="dbg-btn" type="button" data-dbg-say="小声点">小声点</button>
+              <button class="dbg-btn" type="button" data-dbg-say="下一首">下一首</button>
+              <button class="dbg-btn" type="button" data-dbg-say="别放了">别放了</button>
+              <button class="dbg-btn" type="button" data-dbg-say="随便放首歌">随便放首歌</button>
+            </div>
+          </div>
+
+          <div class="dbg-group">
+            <div class="group-title">提醒 <span class="group-note">会写入真实提醒</span></div>
+            <p class="dbg-group-note">一次 / 每天 / 间隔 / 指定日期 / 每年 / 农历 / 番茄钟 / 查询；建出来的提醒可在「设置」里删除。</p>
+            <div class="dbg-btns">
+              <button class="dbg-btn" type="button" data-dbg-say="十分钟后提醒我喝水">十分钟后提醒我喝水</button>
+              <button class="dbg-btn" type="button" data-dbg-say="每天八点提醒我吃药">每天八点提醒我吃药</button>
+              <button class="dbg-btn" type="button" data-dbg-say="每隔30分钟提醒我站起来活动">每隔30分钟提醒我站起来活动</button>
+              <button class="dbg-btn" type="button" data-dbg-say="明天早上九点提醒我开会">明天早上九点提醒我开会</button>
+              <button class="dbg-btn" type="button" data-dbg-say="2月12号提醒我过生日">2月12号提醒我过生日</button>
+              <button class="dbg-btn" type="button" data-dbg-say="农历三月初三提醒我过生日">农历三月初三提醒我过生日</button>
+              <button class="dbg-btn" type="button" data-dbg-say="来一个25分钟的番茄钟">来一个25分钟的番茄钟</button>
+              <button class="dbg-btn" type="button" data-dbg-say="结束番茄钟">结束番茄钟</button>
+              <button class="dbg-btn" type="button" data-dbg-say="我的提醒有哪些">我的提醒有哪些</button>
+            </div>
+          </div>
+
+          <div class="dbg-group">
+            <div class="group-title">日子 / 报时 <span class="group-note">不落盘</span></div>
+            <p class="dbg-group-note">日期、星期、时间、年份和本月日历。</p>
+            <div class="dbg-btns">
+              <button class="dbg-btn" type="button" data-dbg-say="今天几号">今天几号</button>
+              <button class="dbg-btn" type="button" data-dbg-say="今天星期几">今天星期几</button>
+              <button class="dbg-btn" type="button" data-dbg-say="现在几点了">现在几点了</button>
+              <button class="dbg-btn" type="button" data-dbg-say="今年是哪一年">今年是哪一年</button>
+              <button class="dbg-btn" type="button" data-dbg-say="看看这个月的日历">看看这个月的日历</button>
+            </div>
+          </div>
+
+          <div class="dbg-group">
+            <div class="group-title">地区 / 出行 <span class="group-note">按当前城市</span></div>
+            <p class="dbg-group-note">查当前地区，按地区和月份推荐周边玩的地方。</p>
+            <div class="dbg-btns">
+              <button class="dbg-btn" type="button" data-dbg-say="我在哪个地区">我在哪个地区</button>
+              <button class="dbg-btn" type="button" data-dbg-say="我想去旅游">我想去旅游</button>
+              <button class="dbg-btn" type="button" data-dbg-say="周末去哪玩">周末去哪玩</button>
+            </div>
+          </div>
+
+          <div class="dbg-group">
+            <div class="group-title">天气 / 城市 <span class="group-note">改城市会写设置</span></div>
+            <p class="dbg-group-note">「把城市改成保定」会真的改掉设置里的城市，测完记得点「把城市改成唐山」切回来。</p>
+            <div class="dbg-btns">
+              <button class="dbg-btn" type="button" data-dbg-say="今天天气怎么样">今天天气怎么样</button>
+              <button class="dbg-btn" type="button" data-dbg-say="明天天气怎么样">明天天气怎么样</button>
+              <button class="dbg-btn" type="button" data-dbg-say="明天要带伞吗">明天要带伞吗</button>
+              <button class="dbg-btn" type="button" data-dbg-say="后天保定天气">后天保定天气</button>
+              <button class="dbg-btn" type="button" data-dbg-say="把城市改成保定">把城市改成保定</button>
+              <button class="dbg-btn" type="button" data-dbg-say="把城市改成唐山">把城市改成唐山</button>
+            </div>
+          </div>
+
+          <div class="dbg-group">
+            <div class="group-title">记账 <span class="group-note">会写入真实账本</span></div>
+            <p class="dbg-group-note">前三条会记一笔真实花销（可在「账本」里删除），后两条只查询。</p>
+            <div class="dbg-btns">
+              <button class="dbg-btn" type="button" data-dbg-say="奶茶 22">奶茶 22</button>
+              <button class="dbg-btn" type="button" data-dbg-say="打车 28 块">打车 28 块</button>
+              <button class="dbg-btn" type="button" data-dbg-say="午饭花了 35">午饭花了 35</button>
+              <button class="dbg-btn" type="button" data-dbg-say="今天花了多少钱">今天花了多少钱</button>
+              <button class="dbg-btn" type="button" data-dbg-say="账本">账本</button>
+            </div>
+          </div>
+
+          <div class="dbg-group">
+            <div class="group-title">长期记忆 <span class="group-note">会写入真实记忆</span></div>
+            <p class="dbg-group-note">「记住我生日是五月二十号」还会同步生成一条年度生日提醒；可在「设置」里删除。</p>
+            <div class="dbg-btns">
+              <button class="dbg-btn" type="button" data-dbg-say="记住我喜欢喝冰美式">记住我喜欢喝冰美式</button>
+              <button class="dbg-btn" type="button" data-dbg-say="记住我生日是五月二十号">记住我生日是五月二十号</button>
+              <button class="dbg-btn" type="button" data-dbg-say="你记得我什么">你记得我什么</button>
+              <button class="dbg-btn" type="button" data-dbg-say="忘掉我喜欢喝冰美式">忘掉我喜欢喝冰美式</button>
+            </div>
+          </div>
+
+          <div class="dbg-group">
+            <div class="group-title">聊天 / 人设 <span class="group-note">走大模型</span></div>
+            <p class="dbg-group-note">会消耗云端额度、改变好感度，回复也会合成语音（略慢）。</p>
+            <div class="dbg-btns">
+              <button class="dbg-btn" type="button" data-dbg-say="夸夸我">夸夸我</button>
+              <button class="dbg-btn" type="button" data-dbg-say="我有点累了">我有点累了</button>
+              <button class="dbg-btn" type="button" data-dbg-say="推荐首歌">推荐首歌</button>
+              <button class="dbg-btn" type="button" data-dbg-say="你好呀">你好呀</button>
+            </div>
+          </div>
+
+          <div class="dbg-group">
+            <div class="group-title">小游戏 / 哄睡 <span class="group-note">规则直答，不走大模型</span></div>
+            <p class="dbg-group-note">猜拳、猜数字是连续会话：先点「来玩猜拳 / 猜数字」，再发「石头 / 剪刀 / 布」或数字，不想玩了发「不玩了」；睡前故事和笑话每次点都换一篇，只有「再讲一个」才会接上一个的类型。</p>
+            <div class="dbg-btns">
+              <button class="dbg-btn" type="button" data-dbg-say="来玩猜拳">来玩猜拳</button>
+              <button class="dbg-btn" type="button" data-dbg-say="石头">石头</button>
+              <button class="dbg-btn" type="button" data-dbg-say="剪刀">剪刀</button>
+              <button class="dbg-btn" type="button" data-dbg-say="布">布</button>
+              <button class="dbg-btn" type="button" data-dbg-say="猜数字">猜数字</button>
+              <button class="dbg-btn" type="button" data-dbg-say="不玩了">不玩了</button>
+              <button class="dbg-btn" type="button" data-dbg-say="讲个睡前故事">讲个睡前故事</button>
+              <button class="dbg-btn" type="button" data-dbg-say="讲个笑话">讲个笑话</button>
+              <button class="dbg-btn" type="button" data-dbg-say="再讲一个">再讲一个</button>
+            </div>
+          </div>
+
+          <div class="dbg-group">
+            <div class="group-title">联网搜索 <span class="group-note">实时查询，只读</span></div>
+            <p class="dbg-group-note">新闻/资料走 Bing RSS + 云端总结，股价和指数走腾讯行情模板；不写记忆和账本，首次查询或未命中缓存会稍慢。</p>
+            <div class="dbg-btns">
+              <button class="dbg-btn" type="button" data-dbg-say="今天有什么新闻">今天有什么新闻</button>
+              <button class="dbg-btn" type="button" data-dbg-say="贵州茅台股价">贵州茅台股价</button>
+              <button class="dbg-btn" type="button" data-dbg-say="今天大盘怎么样">今天大盘怎么样</button>
+              <button class="dbg-btn" type="button" data-dbg-say="现在金价多少">现在金价多少</button>
+              <button class="dbg-btn" type="button" data-dbg-say="帮我搜一下马斯克是谁">帮我搜一下马斯克是谁</button>
+            </div>
+          </div>
+
+          <div class="dbg-group danger">
+            <div class="group-title">危险操作 <span class="group-note">需二次确认</span></div>
+            <p class="dbg-group-note">会删除真实数据，点击后还要在弹窗里确认。</p>
+            <div class="dbg-btns">
+              <button class="dbg-btn danger" type="button" data-dbg-say="取消所有提醒" data-confirm="会删除所有自定义提醒（内置关怀提醒和生日同步提醒会保留）。确定发送？">取消所有提醒</button>
+              <button class="dbg-btn danger" type="button" data-dbg-say="清空所有记忆" data-confirm="会清空长期记忆里的全部内容（包括你的生日记忆），且不可恢复。确定发送？">清空所有记忆</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="dbg-log-head">
+          <div class="group-title">调试记录 <span class="group-note" id="dbg-count">0 条</span></div>
+          <button class="ghost-btn" id="dbg-clear" type="button">清空记录</button>
+        </div>
+        <div class="board-log dbg-log" id="dbg-log" aria-live="polite">
+          <div class="log-empty" id="dbg-empty">还没有调试记录。点上面任意一条触发指令，或自己输入一句试试。</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 云直连设置 -->
+  <div class="modal-mask hidden" id="cloud-modal" role="dialog" aria-modal="true" aria-labelledby="cloud-title">
+    <div class="modal card">
+      <div class="card-head">
+        <div>
+          <h2 id="cloud-title">阿里云直连设置</h2>
+          <p class="sub">电脑端服务没开时，网页会在浏览器里直接调用阿里云 DashScope API（默认模型 qwen-plus-character）和小千千聊天。</p>
+        </div>
+        <button class="ghost-btn" id="cloud-close" type="button">关闭</button>
+      </div>
+      <label class="field-label" for="cloud-key">DashScope API Key</label>
+      <input id="cloud-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-……（只保存在本浏览器 localStorage）">
+      <p class="sub" id="cloud-key-hint">Key 只存在这台电脑的浏览器里：不会上传到别处，不会写进网站代码或网页源码。不开服务时才会用到它。</p>
+      <label class="field-label" for="cloud-model">模型</label>
+      <input id="cloud-model" type="text" autocomplete="off" spellcheck="false" placeholder="qwen-plus-character">
+      <label class="check-row"><input type="checkbox" id="cloud-voice" checked> 云直连时用浏览器语音把回复念出来</label>
+      <div class="modal-actions">
+        <button class="ghost-btn danger" id="cloud-clear" type="button">清除本机 Key</button>
+        <button class="send-btn" id="cloud-save" type="button">保存并启用</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
