@@ -135,7 +135,7 @@ WHISPER_MODEL_NAME = os.environ.get("WHISPER_MODEL", "small")
 PORT = int(os.environ.get("BRAIN_PORT", "8000"))
 UDP_PORT = int(os.environ.get("BRAIN_UDP_PORT", "8002"))
 
-FFMPEG = shutil.which("ffmpeg") or r"D:\Tools\ffmpeg\bin\ffmpeg.exe"
+FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 
 DEFAULT_PERSONA = (
     "你是一位傲娇的大小姐，嘴硬心软，喜欢用“哼”“笨蛋”之类的话掩饰关心。"
@@ -846,8 +846,11 @@ def _music_dir_path(raw):
 
 
 def _parse_music_dirs(raw):
+    s = str(raw or "")
+    if os.pathsep != ";":
+        s = s.replace(";", os.pathsep)
     parts = []
-    for x in str(raw or "").split(";"):
+    for x in s.split(os.pathsep):
         x = x.strip().strip('"').strip("'")
         if x:
             parts.append(x)
@@ -905,7 +908,7 @@ def invalidate_song_cache():
 
 
 def list_songs(force=False):
-    """Default qwDXJ/mp3 plus the configured music_dir (";" separated, recursive)."""
+    """Default qwDXJ/mp3 plus the configured music_dir (recursive)."""
     raw = settings.get_music_dir()
     now = time.time()
     with _song_lock:

@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 """Voice bookkeeping for 小千千 (千问大小姐): parse expenses from spoken text,
 store them in ledger.json, and produce tsundere ledger comments.
-
-Parsing / categories / lines are ported from qwen-dxj-pet desktop/lib/persona.cjs.
 """
 import json
 import math

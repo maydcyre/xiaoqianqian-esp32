@@ -7,7 +7,10 @@ import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 
-const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const CHROME = process.env.CHROME || ({
+  win32: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+}[process.platform] || 'google-chrome');
 const PORT = 9335;
 const BASE = 'http://127.0.0.1:8000';
 const FILE_PAGE = pathToFileURL(path.resolve('server/web/index.html')).href;

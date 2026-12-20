@@ -61,7 +61,7 @@ tools\.venv\Scripts\python.exe -m pip install requests zhconv pyserial faster-wh
 | 资源 | 官网 / 地址 | 选哪个文件 |
 |---|---|---|
 | Python | https://www.python.org/downloads/ | Windows installer (64-bit)，安装时勾 **Add python.exe to PATH** |
-| ffmpeg | https://ffmpeg.org/download.html → Windows builds (gyan.dev) | `ffmpeg-release-full.7z`，解压到 `D:\Tools\ffmpeg`，把 `D:\Tools\ffmpeg\bin` 加入 PATH（本项目 brain.py 默认写死 `D:\Tools\ffmpeg\bin\ffmpeg.exe`，放别处要改） |
+| ffmpeg | https://ffmpeg.org/download.html → Windows builds (gyan.dev) | `ffmpeg-release-full.7z`，解压后把 `bin` 目录加入 PATH（终端里 `ffmpeg -version` 能跑即可；macOS/Linux 用 `brew install ffmpeg` / `sudo apt install ffmpeg`） |
 | MicroPython 固件 | https://micropython.org/download/ESP32_GENERIC_S3/ | 看板子 PSRAM 类型选 **Octal-SPIRAM** 版本（N16R8 = Octal；v1.29.0 实测可用） |
 | esptool | `pip install esptool` | — |
 | Thonny | https://thonny.org/ | Windows installer（可选） |
@@ -100,7 +100,7 @@ tools\.venv\Scripts\python.exe -m pip install requests zhconv pyserial faster-wh
    ```
 3. 把本项目仓库克隆或解压到任意目录，建 venv 装依赖（见上）。
 **产出**：三条命令都有版本输出；`.venv` 目录创建成功。
-**卡住怎么办**：`python 不是内部命令` → 重装 Python 勾 PATH 或重启终端；`ffmpeg 不是内部命令` → PATH 没加对，或直接放到 `<ffmpeg目录>\bin\ffmpeg.exe`。
+**卡住怎么办**：`python 不是内部命令` → 重装 Python 勾 PATH 或重启终端；`ffmpeg 不是内部命令` → PATH 没加对，重新打开终端确认 `ffmpeg -version` 能运行。
 
 ### Step 1：买硬件 + 接线（等快递 + 20 分钟）
 接线表（小智扩展板标准引脚，本项目已验证）：

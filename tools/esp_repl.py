@@ -9,7 +9,22 @@ import time
 
 import serial
 
-PORT = os.environ.get("SER_PORT", "COM8")
+def _find_port():
+    env = os.environ.get("SER_PORT", "").strip()
+    if env:
+        return env
+    try:
+        from serial.tools import list_ports
+        cands = [p.device for p in list_ports.comports()
+                 if "303A" in (p.hwid or "").upper()]
+        if cands:
+            return cands[0]
+    except Exception:
+        pass
+    return "COM8" if os.name == "nt" else "/dev/ttyACM0"
+
+
+PORT = _find_port()
 BAUD = 115200
 
 

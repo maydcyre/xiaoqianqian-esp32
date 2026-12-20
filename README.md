@@ -91,6 +91,8 @@ qwDXJ/mp3/           放你自己的音乐文件（不入库）
 ## 快速开始
 
 ### 1. 准备
+> 下面命令以 Windows 为例。macOS / Linux 把 `tools\.venv\Scripts\python.exe` 换成 `tools/.venv/bin/python`，启动大脑用 `python server/brain.py`（`server/启动大脑.bat` 仅 Windows）；ffmpeg 用系统包管理器安装并确保在 PATH 中（macOS `brew install ffmpeg`，Linux `sudo apt install ffmpeg`）；串口用 `SER_PORT` 指定（如 `/dev/ttyACM0` 或 `/dev/cu.usbmodem...`）。
+
 - Python 3.11+、ffmpeg（加入 PATH）、[esptool](https://pypi.org/project/esptool/)、MicroPython v1.29.0 ESP32-S3 Octal-SPIRAM 固件
 - 一个通义千问（阿里云百炼）API Key：https://bailian.console.aliyun.com/ → API-KEY 管理
 - 手机 2.4GHz 热点（板子和电脑连同一个）
@@ -108,7 +110,7 @@ tools\.venv\Scripts\python.exe -m pip install nvidia-cublas-cu12 nvidia-cudnn-cu
 ### 2. 刷板子
 1. 用 esptool 烧录 MicroPython 固件到 ESP32-S3。
 2. 改 `firmware_mp/config.py`：填你的 `SSID`、`PASS`（`HOST` 随便填，板子会通过 UDP 广播自动发现电脑 IP）。
-3. 推固件文件（`push_file.py` 默认端口 `COM8`，不一样的话先设环境变量，如 PowerShell `$env:SER_PORT="COM5"`；**先推 `genshin_img.py` 再推 `screen.py`**）：
+3. 推固件文件（`push_file.py` 会自动识别 ESP32 串口，也可设 `SER_PORT` 指定，如 PowerShell `$env:SER_PORT="COM5"`、macOS/Linux `SER_PORT=/dev/ttyACM0`；**先推 `genshin_img.py` 再推 `screen.py`**）：
 
 ```powershell
 tools\.venv\Scripts\python.exe tools\push_file.py firmware_mp\genshin_img.py
@@ -200,10 +202,12 @@ node tools\web_ui_test.mjs
 
 ## 注意事项
 
+- **只在可信网络使用**：大脑服务监听 `0.0.0.0:8000` 且没有登录鉴权，同一 Wi-Fi 下的任何设备都能打开网页控制台、读写账本与长期记忆、改人设，并通过 `/text` 消耗你的 API 额度。不要在公共 Wi-Fi 下运行，也不要直接映射到公网。
 - **API Key 只放 `server/.env`**，本项目不含任何真实 Key；请不要把 `.env` 提交到 git，也不要放进截图/视频。
 - **音乐版权**：仓库不附带任何音乐文件，`qwDXJ/mp3/` 里的歌曲请自行准备（正版/无版权素材）。
 - **个人数据不入库**：`memory.db`、`ledger.json`、`reminders.json`、`mood.json`、`settings.json`、`cache/`、串口日志等运行时文件已加入 `.gitignore`，首次运行会自动生成默认值。
 - 本项目是个人学习/娱乐作品，与阿里巴巴通义千问官方无关；TTS 音色、ASR/LLM 服务的使用请遵守阿里云百炼的条款与配额。
+- **第三方素材**：`firmware_mp/genshin_img.py` 是根据《原神》logo 生成的演示用像素点图，`firmware_mp/font16.py` 由 Windows 宋体渲染为 16×16 点阵，相关游戏名称/商标/字形版权归原权利人所有，本项目 MIT 许可不覆盖上述第三方内容，仅作个人学习演示，请勿商用。
 - 硬件接线、供电需自行确认安全；把 5V/大电流接到 3.3V 引脚可能损坏板子。
 
 ## License

@@ -115,7 +115,8 @@ def test_folder_scan(sb):
     check("g" in stems(), "invalidate_song_cache should rescan")
 
     # _parse_music_dirs strips quotes / empty pieces
-    check(brain._parse_music_dirs(' "D:/a" ; ; \'D:/b\' ') == ["D:/a", "D:/b"], "parse dirs")
+    check(brain._parse_music_dirs(' "%s" ; ; \'%s\' ' % (sb.extra, sb.extra2))
+          == [str(sb.extra), str(sb.extra2)], "parse dirs")
 
 
 def test_find_song(sb):
