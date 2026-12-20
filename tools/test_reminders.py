@@ -53,7 +53,23 @@ check("once fires at due", ev is not None, due)
 check("once line", reminders.pick_line(ev) == "喝水", reminders.pick_line(ev))
 due = reminders.pick_due(now=T0 + 601, can_deliver=True)
 check("once fires only once", all(d["id"] != t_once["id"] for d in due), due)
-check("once fired flag", reminders.get_task(t_once["id"])["fired"] is True)
+_t1 = reminders.get_task(t_once["id"])
+check("once fired flag", _t1["fired"] is True)
+check("once auto-cancelled after firing", _t1["enabled"] is False and due is not None, _t1)
+check("once no longer counted enabled", reminders.brief()["enabled"] == 2, reminders.brief())
+
+# legacy spent once task (fired + enabled) gets auto-cancelled on load
+import json as _json
+_data = _json.loads(reminders.DATA.read_text(encoding="utf-8"))
+for _t in _data["tasks"]:
+    if _t["id"] == t_once["id"]:
+        _t["enabled"] = True
+reminders.DATA.write_text(_json.dumps(_data, ensure_ascii=False, indent=1), encoding="utf-8")
+_t2 = reminders.get_task(t_once["id"])
+check("legacy spent once auto-disabled on load", _t2["fired"] is True and _t2["enabled"] is False, _t2)
+check("migration persisted", _json.loads(reminders.DATA.read_text(encoding="utf-8"))["tasks"][
+    [x["id"] for x in _json.loads(reminders.DATA.read_text(encoding="utf-8"))["tasks"]].index(t_once["id"])
+]["enabled"] is False)
 
 # 3. once not delivered -> waits, but expires after 6h
 t_o2 = reminders.add_task({"kind": "once", "in_minutes": 2, "message": "开会"}, now=T0)
@@ -62,10 +78,18 @@ check("once offline not consumed", all(d["id"] != t_o2["id"] for d in due) and
       not reminders.get_task(t_o2["id"])["fired"])
 due = reminders.pick_due(now=T0 + 130, can_deliver=True)
 check("once offline fires when online", any(d["id"] == t_o2["id"] for d in due))
+check("once offline-fired auto-cancelled", reminders.get_task(t_o2["id"])["enabled"] is False)
 t_o3 = reminders.add_task({"kind": "once", "in_minutes": 1, "message": "关火"}, now=T0)
 due = reminders.pick_due(now=T0 + 60 + 7 * 3600, can_deliver=False)
 check("once stale expires silently", all(d["id"] != t_o3["id"] for d in due) and
       reminders.get_task(t_o3["id"])["fired"])
+check("once stale auto-cancelled", reminders.get_task(t_o3["id"])["enabled"] is False)
+t_o4 = reminders.add_task({"kind": "once", "in_minutes": 5, "message": "倒水"}, now=T0)
+reminders.dismiss(t_o4["id"], now=T0 + 10)
+_t4 = reminders.get_task(t_o4["id"])
+check("once dismissed cancels", _t4["fired"] is True and _t4["enabled"] is False, _t4)
+check("once dismissed never fires", all(d["id"] != t_o4["id"] for d in
+      reminders.pick_due(now=T0 + 300, can_deliver=True)))
 
 # 4. interval sedentary: active window 09:00-22:00, every 60 min
 reminders.update_task(reminders.SEDENTARY_ID, {"minutes": 60}, now=at(10, 0))

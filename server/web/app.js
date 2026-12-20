@@ -1548,7 +1548,7 @@
     if (k === 'daily') return '每天 ' + (t.time || '') + (t.repeat_min ? (' · 每 ' + t.repeat_min + ' 分钟催一次') : '');
     if (k === 'interval') return '每 ' + t.minutes + ' 分钟' + (t.start && t.end ? (' · ' + t.start + '~' + t.end) : ' · 全天');
     if (k === 'pomodoro') return '专注 ' + t.minutes + ' / 休息 ' + t.rest + ' 分钟 · ' + (t.phase === 'rest' ? '休息中' : '专注中') + ' · 下一声 ' + remClock(t.next_at);
-    if (k === 'once') return '到点 ' + remClock(t.at) + (t.fired ? ' · 已响过' : '');
+    if (k === 'once') return '到点 ' + remClock(t.at) + (t.fired ? ' · 已响过（已取消）' : '');
     if (k === 'annual') {
       return '每年' + (t.lunar ? '农历' : '公历') + t.month + '月' + t.day + '日 ' + (t.time || '09:00') +
         (t.next_date ? (' · 下次 ' + t.next_date) : '');
@@ -1739,8 +1739,11 @@
         if (extra) b.dataset.next = extra;
         return b;
       };
-      right.appendChild(mk('led-del rem-toggle' + (t.enabled ? ' on' : ''), t.enabled ? '关闭' : '开启', 'toggle', t.enabled ? '0' : '1'));
-      right.appendChild(mk('led-del', '试播', 'fire'));
+      const doneOnce = t.kind === 'once' && t.fired;
+      if (!doneOnce) {
+        right.appendChild(mk('led-del rem-toggle' + (t.enabled ? ' on' : ''), t.enabled ? '关闭' : '开启', 'toggle', t.enabled ? '0' : '1'));
+        right.appendChild(mk('led-del', '试播', 'fire'));
+      }
       if (!t.builtin && !t.source_memory_id) right.appendChild(mk('led-del', '删除', 'delete'));
       row.appendChild(main);
       row.appendChild(right);

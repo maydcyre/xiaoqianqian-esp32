@@ -2659,6 +2659,9 @@ class Handler(BaseHTTPRequestHandler):
                 if task is None:
                     self._send_json({"ok": 0, "err": "没找到这条提醒"}, 404)
                     return
+                if task.get("kind") == "once" and task.get("fired"):
+                    self._send_json({"ok": 0, "err": "这条一次性提醒已经响过了，重新设一个吧"}, 400)
+                    return
                 reply = reminders.pick_line(task)
                 result = {"ok": 1, "kind": "reminder", "action": "none",
                           "text": task.get("title") or "提醒", "reply": reply,

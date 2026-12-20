@@ -254,6 +254,10 @@ def _load_locked():
     except Exception:
         tasks = []
     changed = False
+    for t in tasks:
+        if t.get("kind") == "once" and t.get("fired") and t.get("enabled"):
+            t["enabled"] = False
+            changed = True
     ids = {t.get("id") for t in tasks}
     for d in _default_tasks(now):
         if d["id"] not in ids:
@@ -714,6 +718,7 @@ def dismiss(tid, now=None):
             t["last_fire"] = round(now, 3)
         elif kind == "once":
             t["fired"] = True
+            t["enabled"] = False
         elif kind == "annual":
             t["last_year"] = time.localtime(now).tm_year
         elif kind == "interval":
@@ -763,9 +768,11 @@ def pick_due(now=None, can_deliver=True):
                 if not can_deliver:
                     if now - at > ONCE_EXPIRE:
                         t["fired"] = True
+                        t["enabled"] = False
                         changed = True
                     continue
                 t["fired"] = True
+                t["enabled"] = False
                 t["last_fire"] = round(now, 3)
                 changed = True
                 due.append(_public(t))
