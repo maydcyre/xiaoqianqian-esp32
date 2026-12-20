@@ -166,6 +166,8 @@ tools\.venv\Scripts\python.exe tools\push_file.py firmware_mp\main.py
 
 ## 测试
 
+> `tools/asr_samples/*.wav` 是用 Windows SAPI（Huihui）合成的 16k 单声道测试音，不是真人录音；仅用于本地 ASR 回归，可放心保留。
+
 ```powershell
 # 纯规则/逻辑单元测试（多数不联网）
 tools\.venv\Scripts\python.exe tools\test_clock_travel.py
