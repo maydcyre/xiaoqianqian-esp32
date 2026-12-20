@@ -75,7 +75,7 @@ screen._w_weather = "rain"
 screen._w_today = "122"
 screen._w_mood = 68
 for st in ("idle", "listen", "think", "speak", "tea", "angry", "song", "sleep", "connect",
-           "water", "med", "birthday", "anniversary", "schedule", "genshin"):
+           "water", "med", "birthday", "anniversary", "schedule", "ledger", "genshin"):
     screen._state = st
     screen._blink = False
     screen._glance = 0
@@ -102,7 +102,7 @@ png(os.path.join(OUT, "speak_open.png"), screen._buf, screen.W, screen.H)
 # speak_step() toggles to the open-mouth frame (same path as playback loop).
 screen._w_mood = 68
 screen._flush_rect = lambda *a: None
-for st in ("water", "med", "birthday", "anniversary", "schedule"):
+for st in ("water", "med", "birthday", "anniversary", "schedule", "ledger"):
     screen._state = st
     screen._mouth_open = False
     screen._draw()

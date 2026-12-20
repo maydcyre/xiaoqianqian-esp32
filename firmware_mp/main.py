@@ -622,7 +622,7 @@ def play_wav(path):
 def play_audio_list(audios, song_name, sleeping, screen_tag=None, loop=False):
     """Play response audio URLs in order; song URLs are opened for streaming."""
     talking = screen_tag if screen_tag in (
-        "tea", "angry", "water", "med", "birthday", "anniversary", "schedule") else "speak"
+        "tea", "angry", "water", "med", "birthday", "anniversary", "schedule", "ledger") else "speak"
     for url in audios:
         if "/song_" in url:
             open_song(url)

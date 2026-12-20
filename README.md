@@ -39,7 +39,7 @@
 
 **屏幕 UI**
 - 240×240 RGB565 全屏帧缓冲，像素头像纯代码绘制（椭圆/线段/点），中文 16×16 点阵字库
-- 状态：连接中 / 待机（眨眼、随机小表情、背光自动变暗）/ 在听 / 思考中 / 说话中（口型）/ 放歌（歌名+进度条）/ 原神启动（整屏 logo）/ 睡觉 / 送礼奶茶 / 不许加班 / 5 种提醒气泡
+- 状态：连接中 / 待机（眨眼、随机小表情、背光自动变暗）/ 在听 / 思考中 / 说话中（口型）/ 放歌（歌名+进度条）/ 原神启动（整屏 logo）/ 睡觉 / 送礼奶茶 / 不许加班 / 5 种提醒气泡 / 记完账「记好啦」小本子气泡
 - 小组件：时钟、今日记账金币、天气图标、好感度爱心条（只局部刷新不闪屏）
 - 好感度系统：夸/凶/记账/天气影响分值，三档表情与语气联动
 
@@ -177,6 +177,7 @@ tools\.venv\Scripts\python.exe tools\test_games.py
 tools\.venv\Scripts\python.exe tools\test_songs.py
 tools\.venv\Scripts\python.exe tools\test_websearch.py
 tools\.venv\Scripts\python.exe tools\test_nav.py
+tools\.venv\Scripts\python.exe tools\test_ledger_bubble.py
 tools\.venv\Scripts\python.exe tools\_b2_test.py        # 需要大脑已启动，测流式 /voice/stream
 
 # 网页 UI 回归（需要 Node + Playwright；会启动浏览器）

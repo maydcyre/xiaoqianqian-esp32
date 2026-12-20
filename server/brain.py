@@ -1325,6 +1325,7 @@ def _ledger_add_result(result, text, src):
     entry, total = ledger.add_entry(parsed["item"], parsed["category"], parsed["amount"], src=src)
     mood.add(2)
     result["ledger"] = {"entry": entry, "today_total": total}
+    result["screen"] = "ledger"
     add_tts(result, ledger.ledger_comment(parsed["item"], parsed["amount"], parsed["category"], total))
     return result
 

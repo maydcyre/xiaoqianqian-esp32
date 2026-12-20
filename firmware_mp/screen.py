@@ -61,6 +61,7 @@ _STYLES = {
     "birthday": ((255, 228, 240), (228, 84, 146), "生日快乐", (138, 34, 82)),
     "anniversary": ((255, 234, 224), (220, 108, 78), "纪念日快乐", (132, 54, 32)),
     "schedule": ((255, 246, 210), (206, 142, 32), "到点啦", (120, 80, 16)),
+    "ledger": ((246, 244, 226), (52, 140, 114), "记好啦", (26, 96, 80)),
     "sleep": ((24, 28, 64), (184, 190, 230), "睡觉中", (196, 200, 240)),
     "connect": ((214, 218, 228), (92, 102, 122), "连接中", (64, 72, 92)),
 }
@@ -127,6 +128,11 @@ C_HEART2 = _col(255, 158, 186)
 C_PLATE = _col(196, 206, 226)
 C_IDLE_NOTE = _col(214, 78, 126)
 C_IDLE_Z = _col(132, 104, 190)
+C_NOTEBOOK_D = _col(30, 104, 88)
+C_NOTEBOOK_LINE = _col(186, 220, 214)
+C_NOTEBOOK_RING = _col(255, 232, 150)
+C_PENCIL = _col(255, 198, 72)
+C_PENCIL_TIP = _col(96, 72, 68)
 
 # backlight PWM (BLK) levels: 16-bit duty; idle auto-dim after 12s, sleep after 3s
 _BL_FULL = 65535
@@ -172,7 +178,7 @@ _w_clock = ""
 _w_weather = ""
 _w_today = ""
 _w_mood = -1
-_BUBBLE_STATES = ("water", "med", "birthday", "anniversary", "schedule")
+_BUBBLE_STATES = ("water", "med", "birthday", "anniversary", "schedule", "ledger")
 _W_VIEW = ("idle", "listen", "think", "speak", "tea", "angry", "song") + _BUBBLE_STATES
 _SPECIAL_IMAGES = {"genshin": genshin_img}
 _W_RECTS = {
@@ -380,7 +386,7 @@ def _face_mood(st):
         return 0
     if st == "idle" and _idle_anim in ("happy", "hum"):
         return 2
-    if st in ("tea", "birthday", "anniversary"):
+    if st in ("tea", "birthday", "anniversary", "ledger"):
         return 2
     if st == "angry":
         return 0
@@ -916,8 +922,25 @@ def _icon_calendar(cx, cy, acc):
     _thick_line(x + 13, y + 22, x + 23, y + 12, 3, acc)
 
 
+def _icon_notebook(cx, cy, acc):
+    fb = _fb
+    x, y, w, h = cx - 21, cy - 14, 34, 28
+    for dx in (8, 17, 26):
+        fb.fill_rect(x + dx, y - 3, 3, 7, C_NOTEBOOK_RING)
+    _rrect(x, y, w, h, 4, acc)
+    fb.fill_rect(x + 2, y + 4, 4, h - 8, C_NOTEBOOK_D)
+    _rrect(x + 8, y + 3, w - 11, h - 6, 2, C_BUBBLE_BG)
+    fb.fill_rect(x + 12, y + 7, 13, 1, C_NOTEBOOK_LINE)
+    fb.fill_rect(x + 12, y + 11, 10, 1, C_NOTEBOOK_LINE)
+    _thick_line(x + 13, y + 18, x + 17, y + 22, 2, acc)
+    _thick_line(x + 17, y + 22, x + 26, y + 13, 2, acc)
+    _thick_line(cx + 16, cy + 11, cx + 26, cy - 3, 5, C_PENCIL)
+    _thick_line(cx + 26, cy - 3, cx + 29, cy - 8, 3, C_PENCIL_TIP)
+    _thick_line(cx + 14, cy + 14, cx + 16, cy + 11, 5, C_HEART2)
+
+
 def _draw_reminder_bubble(st):
-    """Toast speech bubble floating over the beret for care/schedule reminders."""
+    """Toast speech bubble floating over the beret for care/schedule/ledger toasts."""
     fb = _fb
     _, acc_rgb, _, _ = _STYLES.get(st, _STYLES["schedule"])
     acc = _col(*acc_rgb)
@@ -944,6 +967,8 @@ def _draw_reminder_bubble(st):
         _draw_heart_at(cx - 17, cy - 9, 2, acc)
         _draw_heart_at(cx + 5, cy + 1, 1, C_HEART2)
         _star(cx + 16, cy - 12, 2, acc)
+    elif st == "ledger":
+        _icon_notebook(cx, cy, acc)
     else:
         _icon_calendar(cx, cy, acc)
 
@@ -1164,7 +1189,7 @@ def set_widgets(clock=None, weather=None, today=None, mood=None):
 def speak_step():
     """Lip-flap animation while TTS audio plays; call from the playback loop."""
     global _mouth_open, _mouth_t
-    if not _ready or (_state not in ("speak", "tea", "angry", "water", "med", "birthday", "anniversary", "schedule")):
+    if not _ready or (_state not in ("speak", "tea", "angry", "water", "med", "birthday", "anniversary", "schedule", "ledger")):
         return
     now = time.ticks_ms()
     if time.ticks_diff(now, _mouth_t) < 150:
