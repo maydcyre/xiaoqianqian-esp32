@@ -64,6 +64,7 @@ server/              PC 大脑
   web/               网页控制台（无构建，原生 JS）
   .env.example       → 复制为 .env 填 DASHSCOPE_API_KEY
 docs/                使用说明与教程 / 从零搭建完整清单 / 视频脚本 / 后续功能备选
+skills/              AI Agent Skills（搭建/新增功能/声线克隆，可直接安装或给 Agent 读）
 tools/               推固件、串口抓日志、生成字库/点图、屏幕预览、单元测试与 UI 测试
 vibe_images/         生成整屏点图用的源 PNG
 qwDXJ/mp3/           放你自己的音乐文件（不入库）
@@ -147,7 +148,19 @@ tools\.venv\Scripts\python.exe tools\push_file.py firmware_mp\main.py
 | 城市 | 网页「设置」或直接说「城市改成保定」 |
 | 音乐文件夹 | 网页「设置 → 音乐文件夹」填本机目录（多个用 `;` 隔开，会递归子目录） |
 | 特殊歌 | `server/song_specials.py` 的 `SPECIALS` 加一条（`id/triggers/song/reply`，可选 `screen`/`loop`）；新增中文歌名/台词字记得重跑 `tools/gen_font16.ps1` 并推 `font16.py` |
-| 新增语音技能 | 参照 `docs/使用说明与教程.md` 和 `server/` 里现有模块，独立写一个 `server/<feature>.py`，在 `brain.py` 的 `process_text` 路由里接入 |
+| 新增语音技能 | 参照 [`skills/esp32-voice-feature-dev/SKILL.md`](skills/esp32-voice-feature-dev/SKILL.md) 和 `server/` 里现有模块，独立写一个 `server/<feature>.py`，在 `brain.py` 的 `process_text` 路由里接入 |
+
+---
+
+## Skills（给 AI 编程助手）
+
+仓库自带 3 个可直接安装的 Agent Skill，纯 Markdown，无构建依赖：
+
+- [`skills/esp32-voice-companion`](skills/esp32-voice-companion/SKILL.md)：从零搭建 / 改造整机（接线、固件、彩屏、大脑、协议、排错、踩坑）
+- [`skills/esp32-voice-feature-dev`](skills/esp32-voice-feature-dev/SKILL.md)：给大脑新增语音技能的完整流程与防误抢/测试套路
+- [`skills/replicate-voice-timbre`](skills/replicate-voice-timbre/SKILL.md)：仿制声线（GPT-SoVITS / CosyVoice2 等）并接入 `brain.py`
+
+安装方法、直接引用的用法和二次开发建议见 [`skills/README.md`](skills/README.md)。也可以 Fork 本仓库后直接改 `skills/` 里的 Markdown，做自己的创新。
 
 ---
 
@@ -174,6 +187,7 @@ node tools\web_ui_test.mjs
 - [从零搭建完整清单](docs/从零搭建完整清单.md)：按步骤打勾的复刻清单
 - [后续功能备选](docs/后续功能备选.md)：已完成项详情与可扩展方向
 - [哔哩哔哩视频脚本](docs/哔哩哔哩视频脚本.md)：演示视频脚本与录制清单
+- [Skills 使用与二次开发](skills/README.md)：把项目经验装进 AI 编程助手，或 Fork 后改造
 
 ---
 
