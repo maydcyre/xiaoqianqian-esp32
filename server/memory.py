@@ -5,13 +5,16 @@ Stdlib only (no import brain). Data lives in server/memory.db.
 Voice: "记住我喜欢喝冰美式" / "你记得我什么" / "忘掉我喜欢喝冰美式"; chats are
 also scanned for first-person statements like "我喜欢…"/"我每天…".
 """
+import os
 import re
 import sqlite3
 import threading
 import time
 from pathlib import Path
 
-DB = Path(__file__).resolve().parent / "memory.db"
+_DATA_DIR = Path(os.environ.get("QIANQIAN_DATA_DIR") or Path(__file__).resolve().parent)
+_DATA_DIR.mkdir(parents=True, exist_ok=True)
+DB = _DATA_DIR / "memory.db"
 _lock = threading.RLock()
 KINDS = ("pref", "date", "routine", "fact")
 KIND_LABEL = {"pref": "偏好", "date": "重要日期", "routine": "作息", "fact": "其他"}

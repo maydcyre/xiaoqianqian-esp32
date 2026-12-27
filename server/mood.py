@@ -9,11 +9,14 @@ the board screen shows it as a bar plus idle facial expression.
 """
 import datetime
 import json
+import os
 import threading
 import time
 from pathlib import Path
 
-DATA = Path(__file__).resolve().parent / "mood.json"
+_DATA_DIR = Path(os.environ.get("QIANQIAN_DATA_DIR") or Path(__file__).resolve().parent)
+_DATA_DIR.mkdir(parents=True, exist_ok=True)
+DATA = _DATA_DIR / "mood.json"
 _lock = threading.Lock()
 DEFAULT = 60
 DECAY_PER_DAY = 8

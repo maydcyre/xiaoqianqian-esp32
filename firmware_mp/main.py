@@ -12,11 +12,15 @@ import os
 import socket
 import time
 
-from machine import I2S, PWM, Pin, reset_cause
+from machine import I2S, PWM, Pin, reset, reset_cause
+try:
+    from machine import WDT
+except ImportError:
+    WDT = None
 import neopixel
-import network
 
 import config
+import netcfg
 import screen
 
 ticks_ms = time.ticks_ms
@@ -36,6 +40,12 @@ HOST = config.HOST
 PORT = config.PORT
 REC_PATH = "/rec.wav"
 VOL_PATH = "/vol.txt"
+VOL_DEFAULT = 50
+VOL_STEP_KEY = 5           # board volume keys: 20 steps of 5 (0 silent .. 100 max, 50 moderate)
+VOL_STEP_REMOTE = 10       # voice / website: 10 steps of 10
+VOL_UP_PIN = getattr(config, "VOL_UP_PIN", 38)
+VOL_DOWN_PIN = getattr(config, "VOL_DOWN_PIN", 39)
+TOKEN = getattr(config, "TOKEN", "")
 MAX_REC_MS = 8000
 MIN_REC_BYTES = 16000     # 0.5 s of 16k int16 mono
 BLOCK_FRAMES = 400        # 25 ms at 16 kHz
@@ -48,17 +58,48 @@ SONG_BUF_LOW = 128 * 1024     # top the buffer up again below ~4 s
 SONG_BUF_START = 32 * 1024    # prefill before the first sound (~1 s)
 SPECIAL_SONG_SCREENS = ("genshin",)   # screen_tag values that replace the song UI
 
+WDT_TIMEOUT_MS = 60000       # hardware watchdog: frozen firmware -> chip resets itself
+OFFLINE_RESET_MS = 180000    # WiFi lost this long -> software reset (radio + USB re-enum)
+BRAIN_LOST_RESET_MS = 300000 # brain unreachable this long -> software reset
+
+_wdt = None
+if WDT is not None:
+    try:
+        _wdt = WDT(timeout=WDT_TIMEOUT_MS)
+    except Exception as e:
+        print("WDT init err", repr(e))
+
+
+def wdt_feed():
+    if _wdt is not None:
+        _wdt.feed()
+
+
+netcfg.set_feed(wdt_feed)
+
+
 servo = PWM(Pin(SERVO_PIN), freq=50)
 led = neopixel.NeoPixel(Pin(LED_PIN), 1)
 lamp_state = 0
-vol_adj = 0
+vol = VOL_DEFAULT          # 0..100 (0 silent, 50 moderate, 100 max)
+vol_keys = [Pin(VOL_UP_PIN, Pin.IN, Pin.PULL_UP), Pin(VOL_DOWN_PIN, Pin.IN, Pin.PULL_UP)]
+_vk_stable = [1, 1]
+_vk_cand = [1, 1]
+_vk_ts = [0, 0]
 _song = None
 _sleeping = False
 _poll_gap = 600            # ms between /cmd polls in the idle mic wait
 _widgets_seen = False
+_last_brain_ok = ticks_ms()
 BOOT_PIN = 0               # onboard BOOT key: physical one-tap wake while asleep
 _boot = Pin(BOOT_PIN, Pin.IN, Pin.PULL_UP)
 _boot_down = False
+
+
+def brain_watchdog():
+    if ticks_diff(ticks_ms(), _last_brain_ok) >= BRAIN_LOST_RESET_MS:
+        print("RESET brain lost %dms" % BRAIN_LOST_RESET_MS)
+        reset()
 
 
 def _boot_pressed():
@@ -74,10 +115,30 @@ def _boot_pressed():
         return True
     return False
 
-try:
-    vol_adj = max(-1, min(1, int(open(VOL_PATH).read())))
-except Exception:
-    vol_adj = 0
+
+def _load_vol():
+    try:
+        raw = open(VOL_PATH).read().strip()
+        if raw.startswith("v2:"):
+            v = int(raw[3:])
+            return max(0, min(100, (v // 5) * 5))
+        old = int(raw)            # legacy -1 / 0 / +1 -> 25 / 50 / 75
+        return 25 if old < 0 else (75 if old > 0 else 50)
+    except Exception:
+        return VOL_DEFAULT
+
+
+def _save_vol():
+    try:
+        f = open(VOL_PATH, "w")
+        f.write("v2:%d" % vol)
+        f.close()
+    except Exception:
+        pass
+
+
+vol = _load_vol()
+_save_vol()
 
 
 def angle(deg):
@@ -109,28 +170,63 @@ def show_idle(sleeping):
         screen.show("idle")
 
 
+def _vol_emit(nv):
+    global vol
+    nv = max(0, min(100, nv))
+    if nv != vol:
+        vol = nv
+        _save_vol()
+        print("VOL %d" % vol)
+        return True
+    return False
+
+
 def adjust_vol(delta):
-    global vol_adj
-    nv = max(-1, min(1, vol_adj + delta))
-    if nv != vol_adj:
-        vol_adj = nv
-        try:
-            f = open(VOL_PATH, "w")
-            f.write(str(vol_adj))
-            f.close()
-        except Exception:
-            pass
-        print("VOL %d" % vol_adj)
-    else:
-        print("VOL limit %d" % vol_adj)
+    if not _vol_emit(vol + delta):
+        print("VOL limit %d" % vol)
+    return vol
 
 
-def tts_shift():
-    return max(1, 2 - vol_adj)
+def set_vol(value):
+    try:
+        nv = int(value)
+    except Exception:
+        return vol
+    nv = max(0, min(100, (nv // 5) * 5))
+    _vol_emit(nv)
+    return vol
 
 
-def song_shift():
-    return max(1, 3 - vol_adj)
+def _vol_key_scan(idx, delta):
+    v = vol_keys[idx].value()
+    if v != _vk_cand[idx]:
+        _vk_cand[idx] = v
+        _vk_ts[idx] = ticks_ms()
+    elif v != _vk_stable[idx] and ticks_diff(ticks_ms(), _vk_ts[idx]) >= 30:
+        _vk_stable[idx] = v
+        if v == 0:
+            adjust_vol(delta)
+
+
+def pump_vol_keys():
+    _vol_key_scan(0, VOL_STEP_KEY)
+    _vol_key_scan(1, -VOL_STEP_KEY)
+
+
+def tts_gain_q10():
+    """(vol/100)^2 in 1/10000 units: 50% -> 0.25x, 100% -> 1.0x, 0% -> silent."""
+    return vol * vol
+
+
+def song_gain_q10():
+    """Half of the TTS curve (songs are mastered louder): 50% -> 0.125x, 100% -> 0.5x."""
+    return (vol * vol) // 2
+
+
+def with_token(path):
+    if not TOKEN:
+        return path
+    return path + ("&token=" if "?" in path else "?token=") + TOKEN
 
 
 # ------------------------------------------------------------------ WAV / mic
@@ -195,6 +291,8 @@ def listen_and_record(sleep=False):
         base_n = 0
         t_end = ticks_ms() + 600          # settle, estimate noise floor
         while ticks_diff(t_end, ticks_ms()) > 0:
+            pump_vol_keys()
+            wdt_feed()
             if rx.readinto(buf) < len(buf):
                 continue
             _, rms = block_pcm(buf)
@@ -214,6 +312,11 @@ def listen_and_record(sleep=False):
             if rx.readinto(buf) < len(buf):
                 continue
             screen.tick()
+            pump_vol_keys()
+            wdt_feed()
+            if not wlan.isconnected():
+                raise OSError("wifi lost")
+            brain_watchdog()
             if sleep and _boot_pressed():
                 print("BOOT wake")
                 return ("boot", None)
@@ -258,6 +361,8 @@ def listen_and_record(sleep=False):
             while True:
                 if rx.readinto(buf) < len(buf):
                     continue
+                pump_vol_keys()
+                wdt_feed()
                 pcm, rms = block_pcm(buf)
                 f.write(pcm)
                 data_len += len(pcm)
@@ -300,6 +405,7 @@ def discover_host(timeout_ms=2500):
         s.settimeout(0.25)
         t0 = ticks_ms()
         while ticks_diff(ticks_ms(), t0) < timeout_ms:
+            wdt_feed()
             try:
                 data, _addr = s.recvfrom(64)
             except OSError:
@@ -324,6 +430,7 @@ def _connect(timeout=35):
 def _send_all(s, data):
     mv = memoryview(data)
     while len(mv):
+        wdt_feed()
         k = s.send(mv)
         if not k:
             raise OSError("send failed")
@@ -344,6 +451,7 @@ class Reader:
             out += self.buf[self.pos:self.pos + k]
             self.pos += k
         while len(out) < n:
+            wdt_feed()
             c = self.sock.recv(min(2048, n - len(out)))
             if not c:
                 break
@@ -353,9 +461,10 @@ class Reader:
 
 def http_open_get(path, timeout=35):
     s = _connect(timeout)
-    _send_all(s, ("GET %s HTTP/1.0\r\nHost: %s\r\n\r\n" % (path, HOST)).encode())
+    _send_all(s, ("GET %s HTTP/1.0\r\nHost: %s\r\n\r\n" % (with_token(path), HOST)).encode())
     data = b""
     while b"\r\n\r\n" not in data:
+        wdt_feed()
         c = s.recv(512)
         if not c:
             s.close()
@@ -372,11 +481,12 @@ def http_open_get(path, timeout=35):
 def http_post(path, body, ctype="audio/wav"):
     s = _connect()
     head = ("POST %s HTTP/1.0\r\nHost: %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n"
-            % (path, HOST, ctype, len(body))).encode()
+            % (with_token(path), HOST, ctype, len(body))).encode()
     _send_all(s, head)
     _send_all(s, body)
     data = b""
     while True:
+        wdt_feed()
         c = s.recv(1024)
         if not c:
             break
@@ -396,7 +506,7 @@ class StreamUp:
             s = _connect(3)
             head = ("POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: audio/pcm\r\n"
                     "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
-                    % (path, HOST)).encode()
+                    % (with_token(path), HOST)).encode()
             _send_all(s, head)
             self.sock = s
             self.ok = True
@@ -434,6 +544,7 @@ class StreamUp:
         s.settimeout(35)
         data = b""
         while True:
+            wdt_feed()
             c = s.recv(1024)
             if not c:
                 break
@@ -458,6 +569,7 @@ def http_get_text(path, timeout=35):
     try:
         data = bytearray(rest)
         while True:
+            wdt_feed()
             c = s.recv(1024)
             if not c:
                 break
@@ -469,11 +581,12 @@ def http_get_text(path, timeout=35):
 
 def poll_cmd(timeout=2):
     """Poll the brain for a website command already processed for this board."""
-    global _poll_gap, _widgets_seen
+    global _poll_gap, _widgets_seen, _last_brain_ok
     try:
         obj = json.loads(http_get_text("/cmd?vol=%d&sleep=%d&lamp=%d&playing=%d" % (
-            vol_adj, 1 if _sleeping else 0, lamp_state, 1 if _song is not None else 0), timeout))
+            vol, 1 if _sleeping else 0, lamp_state, 1 if _song is not None else 0), timeout))
         _poll_gap = 600
+        _last_brain_ok = ticks_ms()
         wd = obj.get("widgets")
         if wd:
             try:
@@ -543,6 +656,7 @@ def http_get_bytes(path, timeout=35):
     try:
         data = bytearray(rest)
         while True:
+            wdt_feed()
             c = s.recv(4096)
             if not c:
                 break
@@ -589,13 +703,14 @@ def play_wav(path):
     rate, off, data_len = parse_wav_mem(data)
     print("PERF tts_open %dms %dKB" % (ticks_diff(ticks_ms(), t0), len(data) // 1024))
     audio = make_tx(rate)
-    sh = tts_shift()
     n_s = 512                                   # 32 ms per chunk at 16 kHz
     out = array.array("h", [0] * (n_s * 2))
     end = off + data_len
     p = off
     try:
         while p < end:
+            pump_vol_keys()
+            wdt_feed()
             q = p + n_s * 2
             if q > end:
                 q = end
@@ -605,8 +720,9 @@ def play_wav(path):
                 break
             a = array.array("h", data[p:q])
             k = 0
+            g = tts_gain_q10()
             for v in a:
-                w = v >> sh
+                w = (v * g) // 10000
                 out[k] = w
                 out[k + 1] = w
                 k += 2
@@ -652,6 +768,7 @@ def wait_followup_and_play(resp, sleeping):
         nxt = None
         t_wait = ticks_ms()
         while ticks_diff(ticks_ms(), t_wait) < 2500:
+            wdt_feed()
             nxt = poll_cmd()
             if nxt:
                 break
@@ -707,6 +824,7 @@ def song_prefetch(st, want=8192):
     buf = st["buf"]
     got = 0
     while got < want and not st["eof"] and st["left"] > 0:
+        wdt_feed()
         if st["hi"] + 8192 > len(buf):
             if st["lo"] > 0:
                 n = st["hi"] - st["lo"]
@@ -747,9 +865,11 @@ def song_feed(st, audio, frames):
     st["lo"] += take
     out = st["out"]
     k = 0
-    sh = song_shift()
+    pump_vol_keys()
+    wdt_feed()
+    g = song_gain_q10()
     for v in a:
-        w = v >> sh
+        w = (v * g) // 10000
         out[k] = w
         out[k + 1] = w
         k += 2
@@ -793,6 +913,9 @@ def song_poll(st, audio):
         sum_r = 0
         cnt_r = 0
         while ticks_diff(ticks_ms(), t0) < WIN_LISTEN_MS:
+            if not wlan.isconnected():
+                raise OSError("wifi lost")
+            wdt_feed()
             if rx.readinto(buf) < len(buf):
                 continue
             pcm, rms = block_pcm(buf)
@@ -839,6 +962,7 @@ def song_poll(st, audio):
         while True:
             if rx.readinto(buf) < len(buf):
                 continue
+            wdt_feed()
             pcm, rms = block_pcm(buf)
             f.write(pcm)
             data_len += len(pcm)
@@ -878,16 +1002,24 @@ def song_play_step():
     next_peek = st["pos"] + step_samples
     try:
         while st["hi"] - st["lo"] < SONG_BUF_START and not st["eof"] and st["left"] > 0:
+            if not wlan.isconnected():
+                raise OSError("wifi lost")
+            wdt_feed()
+            brain_watchdog()
             song_prefetch(st)
             if st["hi"] - st["lo"] < SONG_BUF_START:
                 time.sleep_ms(10)
         while True:
+            if not wlan.isconnected():
+                raise OSError("wifi lost")
+            brain_watchdog()
             avail = st["hi"] - st["lo"]
             if avail <= 0:
                 if st["eof"] or st["left"] <= 0:
                     break
                 song_prefetch(st)
                 if st["hi"] - st["lo"] <= 0:
+                    wdt_feed()
                     time.sleep_ms(20)
                 continue
             if avail < SONG_BUF_LOW and not st["eof"] and st["left"] > 0:
@@ -914,41 +1046,26 @@ def song_play_step():
 
 
 # ------------------------------------------------------------------ WiFi
-wlan = network.WLAN(network.STA_IF)
+wlan = netcfg.wlan
 
 
-def wifi_connect(timeout_ms=15000):
+def wifi_connect(timeout_ms=12000):
+    return netcfg.connect(timeout_ms=timeout_ms)
+
+
+def enter_wifi_setup():
+    print("WIFI unavailable -> SoftAP setup")
+    set_led((0, 24, 60))
     try:
-        wlan.config(txpower=config.WIFI_TXPOWER)
-    except Exception as e:
-        print("txpower err", repr(e))
-    try:
-        wlan.config(pm=getattr(network.WLAN, "PM_NONE", 0))   # no modem-sleep: song streaming needs steady WiFi
-    except Exception as e:
-        print("pm err", repr(e))
-    if wlan.isconnected():
-        return True
-    for attempt in range(3):
-        try:
-            wlan.disconnect()
-        except Exception:
-            pass
-        try:
-            wlan.connect(config.SSID, config.PASS)
-        except Exception as e:
-            print("wifi connect err", repr(e))
-        t0 = ticks_ms()
-        while ticks_diff(ticks_ms(), t0) < timeout_ms:
-            if wlan.isconnected():
-                print("WIFI OK", wlan.ifconfig()[0])
-                return True
-            time.sleep_ms(200)
-        print("WIFI retry", attempt + 1)
-    return False
+        screen.show("connect")
+    except Exception:
+        pass
+    netcfg.provision(feed=wdt_feed)
+    wdt_feed()
 
 
 def main():
-    global lamp_state, HOST, _sleeping
+    global lamp_state, HOST, _sleeping, _last_brain_ok
     set_led(ERROR_RGB)                           # red while not connected to the brain
     angle(0)
     try:
@@ -956,22 +1073,22 @@ def main():
     except Exception as e:
         print("SCREEN init err", repr(e))
     wlan.active(True)
-    print("BOOT voice assistant -> http://%s:%d rc=%d vol=%d" % (HOST, PORT, reset_cause(), vol_adj))
-    while not wifi_connect():
-        set_led(ERROR_RGB)
-        time.sleep_ms(400)
-        set_led((20, 0, 0))
-        time.sleep_ms(200)
+    netcfg.seed_wifi_file()
+    print("BOOT voice assistant -> http://%s:%d rc=%d vol=%d" % (HOST, PORT, reset_cause(), vol))
+    if not wifi_connect():
+        enter_wifi_setup()
     d = discover_host()
     if d:
         HOST = d
     print("HOST %s (%s)" % (HOST, "discovered" if d else "from config"))
+    hello_since = ticks_ms()
     while True:
         try:
             print("HELLO", http_get_text("/hello")[:80])
             break
         except Exception as e:
             print("hello err", repr(e))
+            wdt_feed()
             set_led(ERROR_RGB)
             time.sleep_ms(400)
             set_led((20, 0, 0))
@@ -979,24 +1096,38 @@ def main():
             d = discover_host(1500)
             if d:
                 HOST = d
+            if ticks_diff(ticks_ms(), hello_since) >= BRAIN_LOST_RESET_MS:
+                print("RESET hello lost %dms" % BRAIN_LOST_RESET_MS)
+                reset()
+    _last_brain_ok = ticks_ms()
     # Connected: back to idle indicator (off, or red when the desk lamp is marked on).
     show_idle(False)
     print("READY")
     sleeping = False
+    wifi_lost_since = None
     while True:
         try:
             if not wlan.isconnected():
+                if wifi_lost_since is None:
+                    wifi_lost_since = ticks_ms()
                 screen.show("connect")
                 if not sleeping:
                     set_led(ERROR_RGB)
                 if not wifi_connect():
+                    if ticks_diff(ticks_ms(), wifi_lost_since) >= OFFLINE_RESET_MS:
+                        print("RESET offline %dms" % ticks_diff(ticks_ms(), wifi_lost_since))
+                        reset()
                     show_idle(sleeping)
                     time.sleep_ms(500)
+                    wdt_feed()
                     continue
                 d = discover_host()
                 if d:
                     HOST = d
+                wifi_lost_since = None
+                _last_brain_ok = ticks_ms()
                 show_idle(sleeping)
+            wdt_feed()
 
             if _song is not None:
                 if not sleeping:
@@ -1107,10 +1238,13 @@ def main():
                 lamp_state = 0
                 show_lamp()
             elif act == "vol_up":
-                adjust_vol(1)
+                adjust_vol(VOL_STEP_REMOTE)
                 show_idle(sleeping)
             elif act == "vol_down":
-                adjust_vol(-1)
+                adjust_vol(-VOL_STEP_REMOTE)
+                show_idle(sleeping)
+            elif act == "vol_set":
+                set_vol(resp.get("vol"))
                 show_idle(sleeping)
             elif act == "stop_song":
                 close_song()

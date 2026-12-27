@@ -37,6 +37,7 @@ Endpoints:
   POST /text              JSON {"text": "..."} (debug without audio)
   POST /web/send          website chat/command, shares the brain and pushes to the board
   POST /control           alias of /web/send
+  POST /volume            set volume JSON {"vol": 0-100} (rounded down to 5; website/voice step 10)
   POST /reset             clear chat history
   GET  /audio/<name>.wav  serve cached WAV from server/cache/
 """
@@ -66,6 +67,7 @@ import clock_qa
 import games
 import ledger
 import memory
+import model_profiles
 import mood
 import nav
 import reminders
@@ -75,6 +77,7 @@ import travel
 import weather
 import websearch
 import widgets
+from netutil import broadcast_targets, local_ip
 
 try:
     import zhconv
@@ -95,14 +98,17 @@ def to_simplified(s):
 
 SERVER_DIR = Path(__file__).resolve().parent
 ROOT = SERVER_DIR.parent
-CACHE = SERVER_DIR / "cache"
-CACHE.mkdir(exist_ok=True)
+DATA_DIR = Path(os.environ.get("QIANQIAN_DATA_DIR") or SERVER_DIR)
+CACHE = DATA_DIR / "cache"
+CACHE.mkdir(parents=True, exist_ok=True)
 WEB_DIR = SERVER_DIR / "web"
 SONG_DIR = ROOT / "qwDXJ" / "mp3"
 SONG_EXTS = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma"}
 
 
 def load_env():
+    if os.environ.get("QIANQIAN_NO_ENVFILE") == "1":
+        return
     env = SERVER_DIR / ".env"
     if not env.exists():
         return
@@ -131,9 +137,29 @@ TTS_RATE = os.environ.get("TTS_RATE", "+0%")
 def tts_voice():
     v = settings.get_all().get("voice", "")
     return v if v in TTS_VOICES else TTS_VOICE
+
+
+def chat_config():
+    """Active chat model: default model profile, else legacy DashScope env/account key."""
+    try:
+        p = model_profiles.active(str(DATA_DIR))
+    except Exception:
+        p = None
+    if p:
+        return p["api_key"], p["endpoint"], p["model"], p.get("name") or "", p.get("provider") or ""
+    if API_KEY:
+        return API_KEY, QWEN_URL, QWEN_MODEL, "", "dashscope"
+    return "", QWEN_URL, QWEN_MODEL, "", ""
+
+
+def chat_info():
+    key, _url, model, name, provider = chat_config()
+    return {"chat_ready": bool(key), "chat_model": model,
+            "chat_profile": name, "chat_provider": provider}
 WHISPER_MODEL_NAME = os.environ.get("WHISPER_MODEL", "small")
 PORT = int(os.environ.get("BRAIN_PORT", "8000"))
 UDP_PORT = int(os.environ.get("BRAIN_UDP_PORT", "8002"))
+BRAIN_HOST = os.environ.get("BRAIN_HOST", "0.0.0.0").strip() or "0.0.0.0"
 
 FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 
@@ -182,7 +208,7 @@ CANNED = {
 
 
 def load_persona():
-    p = SERVER_DIR / "persona.txt"
+    p = DATA_DIR / "persona.txt"
     if p.exists():
         text = p.read_text(encoding="utf-8").strip()
         if text:
@@ -201,7 +227,7 @@ def save_persona(text):
         raise ValueError("人设不能为空")
     if len(text) > 8000:
         text = text[:8000]
-    p = SERVER_DIR / "persona.txt"
+    p = DATA_DIR / "persona.txt"
     tmp = p.with_name(p.name + ".tmp")
     with _persona_lock:
         try:
@@ -661,6 +687,85 @@ def _tts_wav_path(text):
     return CACHE / ("tts_%s.wav" % key)
 
 
+def _parse_raw_wav(raw):
+    """Parse PCM WAV whose RIFF/data sizes may be streaming placeholders."""
+    if len(raw) < 12 or raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+        raise ValueError("not RIFF/WAVE")
+    i = 12
+    fmt = None
+    data_off = None
+    while i + 8 <= len(raw):
+        cid = raw[i:i + 4]
+        csz = int.from_bytes(raw[i + 4:i + 8], "little")
+        body = i + 8
+        if cid == b"fmt ":
+            f = raw[body:body + csz]
+            fmt = {
+                "tag": int.from_bytes(f[0:2], "little"),
+                "ch": int.from_bytes(f[2:4], "little"),
+                "rate": int.from_bytes(f[4:8], "little"),
+                "bits": int.from_bytes(f[14:16], "little"),
+            }
+            i = body + csz + (csz & 1)
+        elif cid == b"data":
+            data_off = body
+            break
+        else:
+            i = body + csz + (csz & 1)
+    if fmt is None or data_off is None:
+        raise ValueError("missing fmt/data chunk")
+    if fmt["tag"] != 1 or fmt["ch"] != 1 or fmt["bits"] != 16:
+        raise ValueError("unsupported wav fmt %r" % (fmt,))
+    pcm = raw[data_off:]
+    pcm = pcm[:len(pcm) & ~1]
+    return fmt["rate"], pcm
+
+
+def _resample_pcm16(pcm, in_rate, out_rate):
+    if in_rate == out_rate:
+        return pcm
+    src = array("h")
+    src.frombytes(pcm)
+    n = len(src)
+    if n == 0:
+        return b""
+    out_n = int(n * out_rate / in_rate)
+    out = array("h", [0] * out_n)
+    step = in_rate / out_rate
+    for i in range(out_n):
+        pos = i * step
+        j = int(pos)
+        frac = pos - j
+        a = src[j]
+        b = src[j + 1] if j + 1 < n else a
+        out[i] = int(a + (b - a) * frac)
+    return out.tobytes()
+
+
+def _tts_convert_pure(src, wav, pad_ms=400):
+    """ffmpeg-free TTS conversion: raw qwen wav -> 16k mono s16 + trailing silence."""
+    import wave
+    rate, pcm = _parse_raw_wav(src.read_bytes())
+    if rate <= 0:
+        raise ValueError("bad sample rate")
+    pcm16 = _resample_pcm16(pcm, rate, 16000)
+    silence = b"\x00\x00" * (16000 * pad_ms // 1000)
+    tmp = wav.with_name(wav.name + ".tmp")
+    try:
+        with wave.open(str(tmp), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(pcm16 + silence)
+        tmp.replace(wav)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def tts_wav(text, timing=None):
     """Return cached WAV file name (in CACHE) for text, synthesizing if needed."""
     timing = timing if timing is not None else {}
@@ -692,11 +797,22 @@ def tts_wav(text, timing=None):
             src.write_bytes(g.content)
             timing["tts_dl"] = _ms(t)
             t = time.time()
-            subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-i", str(src),
-                            "-af", "apad=pad_dur=0.4",
-                            "-ar", "16000", "-ac", "1", "-sample_fmt", "s16", str(wav)],
-                           check=True, timeout=120)
-            timing["tts_ffmpeg"] = _ms(t)
+            converted = False
+            if shutil.which(FFMPEG):
+                try:
+                    subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-i", str(src),
+                                    "-af", "apad=pad_dur=0.4",
+                                    "-ar", "16000", "-ac", "1", "-sample_fmt", "s16", str(wav)],
+                                   check=True, timeout=120)
+                    converted = True
+                except Exception as e:
+                    print("[tts] ffmpeg fail, using built-in converter: %r" % (e,), flush=True)
+            if converted:
+                timing["tts_ffmpeg"] = _ms(t)
+            else:
+                t = time.time()
+                _tts_convert_pure(src, wav)
+                timing["tts_pure"] = _ms(t)
             try:
                 src.unlink()
             except OSError:
@@ -786,8 +902,9 @@ def _mood_shift(text):
 
 
 def qwen_reply(user_text, extra_system=None, max_tokens=None):
-    if not API_KEY:
-        raise RuntimeError("DASHSCOPE_API_KEY is empty (check server/.env)")
+    chat_key, chat_url, chat_model, _pname, _prov = chat_config()
+    if not chat_key:
+        raise RuntimeError("还没有配置聊天模型，请在设置 → 模型里添加一个模型档案")
     with _hist_lock:
         hist = list(_history[-10:])
     messages = [{"role": "system", "content": PERSONA + CAPS + (
@@ -805,9 +922,9 @@ def qwen_reply(user_text, extra_system=None, max_tokens=None):
         messages.append({"role": "system", "content": extra_system})
     messages += hist + [{"role": "user", "content": user_text}]
     r = HTTP.post(
-        QWEN_URL,
-        headers={"Authorization": "Bearer " + API_KEY, "Content-Type": "application/json"},
-        json={"model": QWEN_MODEL, "messages": messages,
+        chat_url,
+        headers={"Authorization": "Bearer " + chat_key, "Content-Type": "application/json"},
+        json={"model": chat_model, "messages": messages,
               "temperature": 0.85, "max_tokens": max_tokens or 80},
         timeout=30)
     r.raise_for_status()
@@ -973,9 +1090,21 @@ def song_wav(path):
         if not (wav.exists() and wav.stat().st_size > 44):
             print("[song] converting %s ..." % path.name, flush=True)
             t = time.time()
-            subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-i", str(path),
-                            "-ar", "16000", "-ac", "1", "-sample_fmt", "s16", str(wav)],
-                           check=True, timeout=600)
+            if shutil.which(FFMPEG):
+                subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-i", str(path),
+                                "-ar", "16000", "-ac", "1", "-sample_fmt", "s16", str(wav)],
+                               check=True, timeout=600)
+            else:
+                import wave
+                try:
+                    with wave.open(str(path), "rb") as w:
+                        ready = (w.getframerate() == 16000 and w.getnchannels() == 1
+                                 and w.getsampwidth() == 2)
+                except Exception:
+                    ready = False
+                if not ready:
+                    raise RuntimeError("需要 ffmpeg 转换 %s；手机端请放 16k 单声道 WAV 歌曲" % path.name)
+                shutil.copyfile(path, wav)
             print("[song] converted in %.1fs -> %s" % (time.time() - t, wav.name), flush=True)
     return wav.name
 
@@ -1033,13 +1162,15 @@ _last_song = None
 _state_lock = threading.Lock()
 _sleeping = False
 _lamp = 0
-_vol_adj = 0
+VOL_STEP_REMOTE = 10        # voice / website step; board keys use 5 (see firmware_mp/main.py)
+_vol_adj = 50               # 0..100 (0 silent, 50 moderate, 100 max); voice/website step +-10
 _last_board = 0.0
 _board_ip = ""
 BOARD_TIMEOUT = 40.0
 OUTBOX_TTL = 90.0
 _outbox = []                # processed results waiting for the board to execute
 _outbox_lock = threading.Lock()
+_auto_chat_user_ts = time.time()   # last user/board message; autonomous chat idles from here
 
 
 def parse_song(text):
@@ -1210,7 +1341,7 @@ def add_tts_chat(result, reply, timing=None, followup=False):
             timing["tts_parts"] = len(parts)
             timing["tts_merged"] = 1 if merged else 0
             timing["tts_cache"] = 0
-            for k in ("tts_api", "tts_dl", "tts_ffmpeg"):
+            for k in ("tts_api", "tts_dl", "tts_ffmpeg", "tts_pure"):
                 total = sum(d.get(k, 0) for d in sub)
                 if total:
                     timing[k] = total
@@ -1494,8 +1625,9 @@ SEARCH_EMPTY_LINES = ("搜了一圈啥也没搜到，换个说法再问问本小
 
 
 def _search_llm_reply(query, results, limit=90):
-    if not API_KEY:
-        raise RuntimeError("DASHSCOPE_API_KEY is empty")
+    chat_key, chat_url, chat_model, _pname, _prov = chat_config()
+    if not chat_key:
+        raise RuntimeError("还没有配置聊天模型")
     lines = []
     for i, r in enumerate(results[:4], 1):
         title = (r.get("title") or "").strip()[:80]
@@ -1508,9 +1640,9 @@ def _search_llm_reply(query, results, limit=90):
         "不要用Markdown、列表、表情符号或括号动作描写；不要念网址。\n"
         "【用户的问题】%s\n【搜索结果】\n%s" % (
             time.strftime("%Y年%m月%d日 %H:%M"), query, "\n".join(lines)))
-    r = HTTP.post(QWEN_URL,
-                  headers={"Authorization": "Bearer " + API_KEY, "Content-Type": "application/json"},
-                  json={"model": QWEN_MODEL, "messages": [
+    r = HTTP.post(chat_url,
+                  headers={"Authorization": "Bearer " + chat_key, "Content-Type": "application/json"},
+                  json={"model": chat_model, "messages": [
                       {"role": "system", "content": PERSONA + CAPS},
                       {"role": "system", "content": sys_msg},
                       {"role": "user", "content": query}],
@@ -1797,6 +1929,126 @@ def reminder_loop():
         time.sleep(1.0)
 
 
+# ---------------------------------------------------------------- autonomous chat
+AUTO_CHAT_FALLBACK = (
+    "用户，本小姐有点无聊了，你刚才在忙什么呢？",
+    "喂，用户，今天有没有什么好玩的事，讲给本小姐听听。",
+    "用户，你现在会不会太累了？要不要歇一会儿陪我说说话。",
+    "哼，用户，你都多久没理我了，随便找个话题陪我聊聊嘛。",
+    "用户，本小姐突然好奇，你今天最想做的一件事是什么？",
+)
+
+
+def _note_user_activity():
+    global _auto_chat_user_ts
+    _auto_chat_user_ts = time.time()
+
+
+def auto_chat_can_deliver(snap):
+    """Only chat proactively while the board is awake, online, idle and not playing."""
+    return (bool(snap.get("online")) and not snap.get("sleeping")
+            and not snap.get("playing") and not snap.get("queued"))
+
+
+def generate_auto_chat_reply():
+    chat_key, chat_url, chat_model, _pname, _prov = chat_config()
+    if not chat_key:
+        raise RuntimeError("还没有配置聊天模型")
+    with _hist_lock:
+        hist = list(_history[-8:])
+    lt = time.localtime()
+    clock = "%02d:%02d" % (lt.tm_hour, lt.tm_min)
+    instruction = (
+        "【主动找话题场景】现在没有人对你说话，你要主动开口找用户聊天。"
+        "结合当前时间（%s）和最近的对话，自然地抛出一个轻松、具体、容易接话的小话题或关心；"
+        "不要重复最近聊过的内容，不要用空泛的“在干嘛”，不要提自己是AI或系统。"
+        "回复会被直接念出来：最多两句话，总长不超过45个汉字，口语化，"
+        "不要用Markdown、列表、表情符号或括号动作。" % clock
+    )
+    messages = [
+        {"role": "system", "content": PERSONA + CAPS + "\n\n" + instruction},
+        {"role": "system", "content": mood.hint()},
+    ]
+    try:
+        mem_ctx = memory.context("主动找话题")
+    except Exception as e:
+        print("[auto_chat] memory ctx fail: %r" % (e,), flush=True)
+        mem_ctx = ""
+    if mem_ctx:
+        messages.append({"role": "system", "content": mem_ctx})
+    messages += hist
+    messages.append({"role": "user", "content": "（系统触发：请现在主动开口找用户聊一个话题。）"})
+    r = HTTP.post(
+        chat_url,
+        headers={"Authorization": "Bearer " + chat_key, "Content-Type": "application/json"},
+        json={"model": chat_model, "messages": messages,
+              "temperature": 0.95, "max_tokens": 120},
+        timeout=30)
+    r.raise_for_status()
+    data = r.json()
+    reply = re.sub(r"\s+", " ", (data["choices"][0]["message"]["content"] or "")).strip()
+    if not reply:
+        raise RuntimeError("empty auto chat reply")
+    return reply[:120]
+
+
+def auto_chat_once():
+    if not auto_chat_can_deliver(_snapshot()):
+        return None
+    try:
+        reply = generate_auto_chat_reply()
+        src = "model"
+    except Exception as e:
+        print("[auto_chat] gen fail: %r (fallback line)" % (e,), flush=True)
+        reply = random.choice(AUTO_CHAT_FALLBACK)
+        src = "fallback"
+    result = {"ok": 1, "kind": "auto_chat", "action": "none", "text": "", "reply": reply}
+    add_tts(result, reply)
+    result.pop("_timing", None)
+    if not result.get("audios"):
+        print("[auto_chat] tts fail (dropped)", flush=True)
+        return None
+    if not auto_chat_can_deliver(_snapshot()):
+        print("[auto_chat] board busy/asleep after tts, dropped", flush=True)
+        return None
+    with _hist_lock:
+        _history.append({"role": "assistant", "content": reply})
+        del _history[:-10]
+    _push_result(result)
+    print("[auto_chat] push (%s) reply=%r" % (src, reply[:60]), flush=True)
+    _note_user_activity()
+    return reply
+
+
+def auto_chat_loop():
+    next_at = 0.0
+    last_mins = None
+    while True:
+        try:
+            cfg = settings.get_auto_chat()
+            enabled, mins = bool(cfg["enabled"]), int(cfg["minutes"])
+            now = time.time()
+            if not enabled:
+                next_at, last_mins = 0.0, None
+            else:
+                if last_mins != mins:
+                    last_mins, next_at = mins, now + mins * 60.0
+                snap = _snapshot()
+                if not auto_chat_can_deliver(snap):
+                    next_at = now + mins * 60.0
+                else:
+                    if next_at <= 0:
+                        next_at = now + mins * 60.0
+                    interval = mins * 60.0
+                    due = max(next_at, _auto_chat_user_ts + interval)
+                    if now >= due:
+                        auto_chat_once()
+                        next_at = time.time() + interval
+        except Exception as e:
+            print("[auto_chat] loop err: %r" % (e,), flush=True)
+        time.sleep(2.0)
+
+
 def _memory_voice_result(result, parsed, timing=None):
     mode = parsed.get("mode")
     result["kind"] = "memory"
@@ -1888,6 +2140,7 @@ def _nav_result(result, text, timing=None):
 
 def process_text(text, playing=False, sleeping=False, timing=None, web=False):
     global _last_song
+    _note_user_activity()
     text = to_simplified((text or "").strip())
     timing = timing if timing is not None else {}
     result = {"ok": 1, "text": text, "action": "none", "audios": [], "_timing": timing}
@@ -1926,14 +2179,26 @@ def process_text(text, playing=False, sleeping=False, timing=None, web=False):
 
     if any(k in compact for k in VOL_UP_TRIGGERS):
         result["kind"] = "control"
-        result["action"] = "vol_up"
-        add_tts(result, random.choice(CANNED["vol_up"]))
+        with _state_lock:
+            cur = _vol_adj
+        if cur >= 100:
+            result["action"] = "none"
+            add_tts(result, random.choice(CANNED["vol_max"]))
+        else:
+            result["action"] = "vol_up"
+            add_tts(result, random.choice(CANNED["vol_up"]))
         return result
 
     if any(k in compact for k in VOL_DOWN_TRIGGERS):
         result["kind"] = "control"
-        result["action"] = "vol_down"
-        add_tts(result, random.choice(CANNED["vol_down"]))
+        with _state_lock:
+            cur = _vol_adj
+        if cur <= 0:
+            result["action"] = "none"
+            add_tts(result, random.choice(CANNED["vol_min"]))
+        else:
+            result["action"] = "vol_down"
+            add_tts(result, random.choice(CANNED["vol_down"]))
         return result
 
     if any(k in compact for k in NEXT_TRIGGERS):
@@ -2128,7 +2393,7 @@ def _playing_active():
 
 
 def _apply_action_state(result):
-    global _sleeping, _lamp, _playing_name, _playing_until, _board_playing
+    global _sleeping, _lamp, _playing_name, _playing_until, _board_playing, _vol_adj
     act = result.get("action")
     if not act:
         return
@@ -2146,6 +2411,15 @@ def _apply_action_state(result):
             _lamp = 1
         elif act == "lamp_off":
             _lamp = 0
+        elif act == "vol_up":
+            _vol_adj = min(100, _vol_adj + VOL_STEP_REMOTE)
+        elif act == "vol_down":
+            _vol_adj = max(0, _vol_adj - VOL_STEP_REMOTE)
+        elif act == "vol_set":
+            try:
+                _vol_adj = max(0, min(100, (int(result.get("vol")) // 5) * 5))
+            except (TypeError, ValueError):
+                pass
 
 
 def _snapshot():
@@ -2265,8 +2539,9 @@ class Handler(BaseHTTPRequestHandler):
             ip = local_ip()
             names = [p.stem for p in list_songs()]
             snap = _snapshot()
+            ci = chat_info()
             self._send_json({"ok": 1, "msg": "brain", "ip": ip, "port": PORT,
-                             "model": QWEN_MODEL, "songs": len(names),
+                             "model": ci["chat_model"], **ci, "songs": len(names),
                              "song_names": names, "music_dir": settings.get_music_dir(),
                              "city": settings.get_city(),
                              "weather": widgets.weather_cat(), "voice": tts_voice(),
@@ -2287,9 +2562,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": 1, "items": items, "count": len(items),
                              "kinds": memory.KIND_LABEL})
         elif u.path == "/settings":
-            self._send_json({"ok": 1, **settings.get_all(), "voices": list(TTS_VOICES),
+            ci = chat_info()
+            self._send_json({"ok": 1, **settings.get_all(),
+                             "auto_chat": settings.get_auto_chat(),
+                             "voices": list(TTS_VOICES),
                              "default_voice": TTS_VOICE, "tts_model": TTS_MODEL,
-                             "model": QWEN_MODEL})
+                             "model": ci["chat_model"], **ci})
         elif u.path == "/persona":
             self._send_json({"ok": 1, "text": PERSONA, "default": DEFAULT_PERSONA})
         elif u.path == "/hello":
@@ -2300,7 +2578,8 @@ class Handler(BaseHTTPRequestHandler):
             with _outbox_lock:
                 _outbox.clear()
             print("[hello] board from %s" % self.client_address[0], flush=True)
-            self._send_json({"ok": 1, "msg": "hello", "model": QWEN_MODEL})
+            _ck, _cu, _cm, _pn, _pv = chat_config()
+            self._send_json({"ok": 1, "msg": "hello", "model": _cm})
         elif u.path == "/cmd":
             _touch_board(self.client_address[0])
             item = _pop_outbox()
@@ -2308,7 +2587,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 with _state_lock:
                     if "vol" in qs:
-                        _vol_adj = max(-1, min(1, int(qs["vol"][0])))
+                        _vol_adj = max(0, min(100, int(qs["vol"][0])))
                     if item is None:
                         if "sleep" in qs:
                             _sleeping = qs["sleep"][0] == "1"
@@ -2381,6 +2660,7 @@ class Handler(BaseHTTPRequestHandler):
         return body.decode("utf-8", "ignore")
 
     def do_POST(self):
+        global _vol_adj
         u = urlparse(self.path)
         try:
             n = int(self.headers.get("Content-Length", "0") or "0")
@@ -2409,6 +2689,29 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == "/reset":
                 reset_history()
                 result = {"ok": 1, "msg": "history cleared"}
+            elif u.path == "/volume":
+                obj = None
+                try:
+                    obj = json.loads(body.decode("utf-8", "ignore") or "{}")
+                except Exception:
+                    obj = None
+                if not isinstance(obj, dict) or "vol" not in obj:
+                    self._send_json({"ok": 0, "err": "格式不对，需要 {\"vol\": 0-100}"}, 400)
+                    return
+                try:
+                    nv = int(round(float(obj.get("vol"))))
+                except (TypeError, ValueError):
+                    self._send_json({"ok": 0, "err": "音量需要数字"}, 400)
+                    return
+                nv = max(0, min(100, (nv // 5) * 5))
+                with _state_lock:
+                    _vol_adj = nv
+                _push_result({"ok": 1, "kind": "control", "action": "vol_set", "vol": nv,
+                              "text": "", "reply": "", "audios": []})
+                online = (time.time() - _last_board) < BOARD_TIMEOUT
+                print("[volume] web set %d" % nv, flush=True)
+                self._send_json({"ok": 1, "vol": nv, "delivered": online})
+                return
             elif u.path.startswith("/reminders/"):
                 self.handle_reminders(u.path[len("/reminders/"):], body)
                 return
@@ -2487,20 +2790,44 @@ class Handler(BaseHTTPRequestHandler):
                 city = ""
                 voice = None
                 music_dir = None
+                auto_enabled = None
+                auto_minutes = None
+                auto_in = None
                 if isinstance(obj, dict):
                     city = str(obj.get("city") or "").strip()
                     if "voice" in obj:
                         voice = str(obj.get("voice") or "").strip()
                     if "music_dir" in obj:
                         music_dir = str(obj.get("music_dir") or "").strip()
+                    if isinstance(obj.get("auto_chat"), dict):
+                        auto_in = obj.get("auto_chat")
+                        if "enabled" in auto_in:
+                            auto_enabled = bool(auto_in.get("enabled"))
+                        if "minutes" in auto_in:
+                            auto_minutes = auto_in.get("minutes")
+                    else:
+                        if "auto_chat_enabled" in obj:
+                            auto_enabled = bool(obj.get("auto_chat_enabled"))
+                        if "auto_chat_minutes" in obj:
+                            auto_minutes = obj.get("auto_chat_minutes")
                 else:
                     city = raw
+                auto_has = auto_enabled is not None or auto_minutes is not None
                 if voice is not None and voice not in TTS_VOICES:
                     self._send_json({"ok": 0, "err": "不支持的音色"}, 400)
                     return
-                if not city and voice is None and music_dir is None:
-                    self._send_json({"ok": 0, "err": "缺少城市名、音色或音乐文件夹"}, 400)
+                if not city and voice is None and music_dir is None and not auto_has:
+                    self._send_json({"ok": 0, "err": "缺少城市名、音色、音乐文件夹或自主聊天设置"}, 400)
                     return
+                if auto_minutes is not None:
+                    try:
+                        auto_minutes = int(round(float(auto_minutes)))
+                    except (TypeError, ValueError):
+                        self._send_json({"ok": 0, "err": "自主聊天间隔需要 1–180 分钟"}, 400)
+                        return
+                    if auto_minutes < 1 or auto_minutes > 180:
+                        self._send_json({"ok": 0, "err": "自主聊天间隔需要 1–180 分钟"}, 400)
+                        return
                 if music_dir is not None:
                     if len(music_dir) > 300:
                         self._send_json({"ok": 0, "err": "音乐文件夹路径太长了"}, 400)
@@ -2532,11 +2859,14 @@ class Handler(BaseHTTPRequestHandler):
                 if music_dir is not None:
                     settings.set_music_dir(music_dir)
                     invalidate_song_cache()
+                if auto_has:
+                    settings.set_auto_chat(auto_enabled, auto_minutes)
                 songs = list_songs(force=music_dir is not None)
                 names = [p.stem for p in songs]
                 self._send_json({"ok": 1, "city": settings.get_city(),
                                  "voice": tts_voice(), "resolved": resolved,
                                  "music_dir": settings.get_music_dir(),
+                                 "auto_chat": settings.get_auto_chat(),
                                  "songs": len(names), "song_names": names,
                                  "voices": list(TTS_VOICES),
                                  "settings": settings.get_all()})
@@ -2928,24 +3258,16 @@ setInterval(refresh, 2000); refresh();
 </script></body></html>"""
 
 
-def local_ip():
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("8.8.8.8", 80))
-        return s.getsockname()[0]
-    except Exception:
-        return "127.0.0.1"
-    finally:
-        s.close()
-
-
 def beacon_loop():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     while True:
         try:
-            msg = ("BRAIN:%s" % local_ip()).encode()
-            s.sendto(msg, ("255.255.255.255", UDP_PORT))
+            for ip, bcast in broadcast_targets():
+                try:
+                    s.sendto(("BRAIN:%s" % ip).encode(), (bcast, UDP_PORT))
+                except Exception:
+                    pass
         except Exception:
             pass
         time.sleep(1.5)
@@ -2954,7 +3276,11 @@ def beacon_loop():
 def main():
     print("=" * 56, flush=True)
     print("brain starting", flush=True)
-    print("  qwen   : %s | key: %s" % (QWEN_MODEL, "loaded" if API_KEY else "MISSING!"), flush=True)
+    _ck, _cu, _cm, _pn, _pv = chat_config()
+    print("  chat   : %s (%s) | key: %s" % (
+        _cm, (_pn or _pv or "legacy"), "loaded" if _ck else "MISSING!"), flush=True)
+    print("  voice  : %s | key: %s" % (
+        "DashScope", "loaded" if API_KEY else "MISSING!"), flush=True)
     asr_desc = ASR_MODE
     if ASR_MODE != "local" and ASR_HEDGE_MS > 0:
         asr_desc += " + local hedge %dms" % ASR_HEDGE_MS
@@ -2963,11 +3289,14 @@ def main():
     print("  tts    : %s voice=%s | ffmpeg: %s" % (TTS_MODEL, tts_voice(), FFMPEG), flush=True)
     songs = list_songs()
     print("  songs  : %s (%d files)" % (SONG_DIR, len(songs)), flush=True)
-    print("  listen : 0.0.0.0:%d  (LAN ip %s)" % (PORT, local_ip()), flush=True)
+    print("  listen : %s:%d  (LAN ip %s)" % (BRAIN_HOST, PORT, local_ip()), flush=True)
     print("  beacon : udp %d (board auto-discovers this PC)" % UDP_PORT, flush=True)
+    print("  data   : %s" % DATA_DIR, flush=True)
     print("=" * 56, flush=True)
 
-    threading.Thread(target=beacon_loop, daemon=True).start()
+    no_warm = os.environ.get("QIANQIAN_NO_WARM") == "1"
+    if os.environ.get("BRAIN_NO_BEACON") != "1":
+        threading.Thread(target=beacon_loop, daemon=True).start()
     widgets.start()
 
     def _warm_asr():
@@ -2977,7 +3306,8 @@ def main():
             except Exception as e:
                 print("[asr] warmup fail: %r" % (e,), flush=True)
 
-    threading.Thread(target=_warm_asr, daemon=True).start()
+    if not no_warm:
+        threading.Thread(target=_warm_asr, daemon=True).start()
 
     def _warm():
         for p in list_songs():
@@ -2999,11 +3329,14 @@ def main():
         print("[warm] songs + canned + reminder tts ready", flush=True)
 
     sync_anniversaries()
-    threading.Thread(target=_warm, daemon=True).start()
+    if not no_warm:
+        threading.Thread(target=_warm, daemon=True).start()
     print("  care   : reminders=%s" % reminders.brief(), flush=True)
     print("  memory : %d items (%s)" % (memory.count(), memory.DB.name), flush=True)
-    threading.Thread(target=reminder_loop, daemon=True).start()
-    srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    if not no_warm:
+        threading.Thread(target=reminder_loop, daemon=True).start()
+        threading.Thread(target=auto_chat_loop, daemon=True).start()
+    srv = ThreadingHTTPServer((BRAIN_HOST, PORT), Handler)
     srv.daemon_threads = True
     try:
         srv.serve_forever()

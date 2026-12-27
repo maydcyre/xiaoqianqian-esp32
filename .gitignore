@@ -1,20 +1,44 @@
 __pycache__/
 *.pyc
+*.pyo
 tools/.venv/
 .venv/
+
+# ===== 密钥、账号与私有配置（不要提交） =====
 server/.env
-server/*.log
+server/.env.*
+!server/.env.example
+server/models.json
+server/accounts.db
+server/accounts.db-*
+server/users/
 server/cache/
+
+# ===== 运行时个人数据 =====
+server/*.log
 server/memory.db
+server/memory.db-*
 server/ledger.json
 server/mood.json
 server/reminders.json
 server/settings.json
+server/*.tmp
+server/*.bak
+
+# ===== 本地音乐文件 =====
 qwDXJ/mp3/*
 !qwDXJ/mp3/.gitkeep
-tools/ui_shots/
+
+# ===== 日志、测试临时文件与个人截图 =====
+tools/_*.log
+tools/serial*.log
 tools/backup/
 tools/testdata/
+tools/ui_shots/
+
+# ===== 本地工具与系统文件 =====
+docs/.qoder-office-docx-locks/
+.qoder-office-docx-locks/
 *.tmp
 Thumbs.db
 .DS_Store

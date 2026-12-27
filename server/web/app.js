@@ -87,6 +87,11 @@
   let memData = null;
   let memBusy = false;
   const setTabState = { loaded: false, voicesFilled: false, personaDirty: false, remDirty: false, remLoaded: false };
+  const modelState = {
+    loaded: false, providers: [], providerMap: {}, profiles: [], defaultId: '',
+    editingId: '', provider: 'qwen', models: [], model: '', dashscope: null,
+    protocol: 'chat/completions', busy: false
+  };
   const REM_KIND_LABEL = { once: '一次', daily: '每天', interval: '间隔', pomodoro: '番茄钟', annual: '每年' };
   const MEM_KIND_LABEL = { pref: '偏好', date: '重要日期', routine: '作息', fact: '其他' };
   const WEATHER_LABEL = { sun: '晴', cloud: '多云', rain: '下雨', snow: '下雪' };
@@ -113,6 +118,14 @@
     }
   }
 
+  function audioUrl(u) {
+    if (!u) return u;
+    try {
+      if (u.charAt(0) === '/') return new URL('.', location.href).pathname + u.slice(1);
+    } catch (e) {}
+    return u;
+  }
+
   function playAudios(urls) {
     if (!urls || !urls.length) return;
     stopAudio();
@@ -120,7 +133,7 @@
     let i = 0;
     const next = () => {
       if (run !== audioRun || i >= urls.length) return;
-      const a = new Audio(urls[i++]);
+      const a = new Audio(audioUrl(urls[i++]));
       currentAudio = a;
       a.onended = next;
       a.onerror = next;
@@ -314,6 +327,16 @@
       method: 'POST',
       headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       body: text
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+
+  async function postServiceJson(path, obj) {
+    const r = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify(obj)
     });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
@@ -664,10 +687,30 @@
     return { value: isNaN(v) ? 0 : v, label: label, tone: tone };
   }
 
+  function volPct(v) {
+    const n = Math.round(Number(v));
+    return isNaN(n) ? 50 : Math.max(0, Math.min(100, n));
+  }
+
+  function volTier(v) {
+    const n = volPct(v);
+    if (n === 0) return '静音';
+    if (n < 50) return '偏小';
+    if (n === 50) return '适中';
+    return '偏大';
+  }
+
   function volLabel(v) {
-    if (v > 0) return '偏大 (+1)';
-    if (v < 0) return '偏小 (-1)';
-    return '正常 (0)';
+    const n = volPct(v);
+    return n + '%（' + volTier(n) + '）';
+  }
+
+  function renderVolBar(v) {
+    const bar = $('set-vol-bar');
+    if (!bar) return;
+    const on = Math.round(volPct(v) / 5);
+    const segs = bar.children;
+    for (let i = 0; i < segs.length; i++) segs[i].classList.toggle('on', i < on);
   }
 
   function fmtMoney(v) {
@@ -718,8 +761,8 @@
     $('st-lamp').textContent = j.lamp ? '亮' : '关';
     $('st-lamp').className = 'stat-value' + (j.lamp ? ' warn' : '');
     $('st-lamp-sub').textContent = j.lamp ? '桌上的灯开着' : '桌上的灯关着';
-    $('st-vol').textContent = volLabel(j.vol || 0);
-    $('st-vol-sub').textContent = '板子回报：' + (j.vol || 0);
+    $('st-vol').textContent = volPct(j.vol) + '%';
+    $('st-vol-sub').textContent = volTier(j.vol) + ' · 板子回报 ' + volPct(j.vol) + '（0–100 共 20 档）';
     $('st-song').textContent = j.playing ? (j.song || '播放中') : '未在放歌';
     $('st-song').className = 'stat-value' + (j.playing ? ' ok' : '');
     $('st-song-sub').textContent = j.playing ? '放歌时每 5 秒听一次指令' : '点「控制聊天」可点歌';
@@ -739,6 +782,7 @@
     $('st-voice').textContent = j.voice || '—';
     $('st-city').textContent = j.city || '—';
     $('set-vol-cur').textContent = '当前：' + volLabel(j.vol || 0);
+    renderVolBar(j.vol || 0);
     renderStatusLedger();
   }
 
@@ -762,6 +806,7 @@
     $('st-lg-today-sub').textContent = '—';
     $('st-lg-month-sub').textContent = '—';
     $('set-vol-cur').textContent = '—';
+    renderVolBar(0);
     $('st-chip').textContent = '本地服务未启动';
   }
 
@@ -818,8 +863,8 @@
     pLamp.className = 'pill' + (j.lamp ? ' lit' : '');
 
     const pVol = $('pill-vol');
-    pVol.textContent = '音量 ' + (j.vol > 0 ? '偏大' : (j.vol < 0 ? '偏小' : '正常'));
-    pVol.className = 'pill' + (j.vol > 0 ? ' lit' : '');
+    pVol.textContent = '音量 ' + volTier(j.vol) + ' ' + volPct(j.vol) + '%';
+    pVol.className = 'pill' + (volPct(j.vol) > 50 ? ' lit' : '');
 
     const pMood = $('pill-mood');
     const mi = moodInfo(j.mood, j.mood_level);
@@ -905,6 +950,13 @@
     updateDebugStatus();
   }
 
+  function updateChatGuide() {
+    const el = $('chat-guide');
+    if (!el) return;
+    const show = !!(service.online && service.status && service.status.chat_ready === false);
+    el.classList.toggle('hidden', !show);
+  }
+
   async function refreshStatus() {
     try {
       const r = await fetch('status', { cache: 'no-store' });
@@ -917,6 +969,7 @@
       service.status = j;
       boardOnline = !!j.online;
       renderStatus(j);
+      updateChatGuide();
       if (!wasOnline && wasChecked && !booting) {
         addSys('本地服务已连接，对话记忆和板子又同步上了。');
         pollBoardHistory();
@@ -930,6 +983,7 @@
       service.status = null;
       boardOnline = false;
       renderOfflineStatus();
+      updateChatGuide();
       applyRouteUI();
       updateStage();
       if (wasOnline && !booting) {
@@ -1416,6 +1470,382 @@
     return { r: r, j: j };
   }
 
+  // ---------------- 模型档案 ----------------
+  function providerById(id) {
+    return modelState.providerMap[id] || { id: 'custom', name: '自定义', base_url: '', models: [], default_model: '' };
+  }
+
+  function setModelMsg(text, ok) {
+    setMsg('mp-msg', text, ok);
+  }
+
+  function renderProviderButtons() {
+    document.querySelectorAll('#mp-providers .mp-prov').forEach((b) => {
+      b.classList.toggle('on', b.dataset.provider === modelState.provider);
+    });
+  }
+
+  function renderModels() {
+    const box = $('mp-models');
+    if (!box) return;
+    box.textContent = '';
+    if (!modelState.models.length) {
+      const empty = document.createElement('span');
+      empty.className = 'mp-hint';
+      empty.textContent = '还没有模型，在下面添加一个';
+      box.appendChild(empty);
+      return;
+    }
+    modelState.models.forEach((m) => {
+      const chip = document.createElement('span');
+      chip.className = 'mp-model' + (m === modelState.model ? ' on' : '');
+      chip.title = '点击设为默认模型';
+      const label = document.createElement('span');
+      label.textContent = m;
+      chip.appendChild(label);
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'mp-model-del';
+      del.textContent = '×';
+      del.title = '删除这个模型';
+      del.setAttribute('aria-label', '删除模型 ' + m);
+      del.addEventListener('click', (e) => {
+        e.stopPropagation();
+        modelState.models = modelState.models.filter((x) => x !== m);
+        if (modelState.model === m) modelState.model = modelState.models[0] || '';
+        renderModels();
+        setModelMsg('', null);
+      });
+      chip.appendChild(del);
+      chip.addEventListener('click', () => {
+        modelState.model = m;
+        renderModels();
+        setModelMsg('', null);
+      });
+      box.appendChild(chip);
+    });
+  }
+
+  function renderProfileList() {
+    const box = $('mp-list');
+    if (!box) return;
+    box.textContent = '';
+    if (!modelState.profiles.length) {
+      const empty = document.createElement('div');
+      empty.className = 'mp-empty';
+      empty.textContent = '还没有模型档案。选一个服务商，填好 Key 后保存档案。';
+      box.appendChild(empty);
+      return;
+    }
+    modelState.profiles.forEach((p) => {
+      const item = document.createElement('div');
+      item.className = 'mp-item' + (p.id === modelState.editingId ? ' on' : '');
+      item.dataset.profileId = p.id;
+      const top = document.createElement('div');
+      top.className = 'mp-item-top';
+      const name = document.createElement('span');
+      name.className = 'mp-item-name';
+      name.textContent = p.name || p.provider_name || '未命名档案';
+      top.appendChild(name);
+      if (p.is_default) {
+        const badge = document.createElement('span');
+        badge.className = 'mp-badge';
+        badge.textContent = '默认';
+        top.appendChild(badge);
+      }
+      item.appendChild(top);
+      const sub = document.createElement('div');
+      sub.className = 'mp-item-sub';
+      sub.textContent = (p.provider_name || p.provider) + ' · ' + (p.model || '未选模型');
+      item.appendChild(sub);
+      const acts = document.createElement('div');
+      acts.className = 'mp-item-acts';
+      if (!p.is_default) {
+        const defBtn = document.createElement('button');
+        defBtn.type = 'button';
+        defBtn.className = 'mp-mini';
+        defBtn.textContent = '设为默认';
+        defBtn.addEventListener('click', (e) => { e.stopPropagation(); setDefaultProfile(p.id); });
+        acts.appendChild(defBtn);
+      }
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'mp-mini danger';
+      delBtn.textContent = '删除';
+      delBtn.addEventListener('click', (e) => { e.stopPropagation(); deleteModelProfile(p.id); });
+      acts.appendChild(delBtn);
+      item.appendChild(acts);
+      item.addEventListener('click', () => selectProfile(p.id));
+      box.appendChild(item);
+    });
+  }
+
+  function renderVoiceKey() {
+    const ks = modelState.dashscope || { set: false, hint: '' };
+    const hint = $('vk-hint');
+    if (hint) hint.textContent = ks.set ? (ks.hint || '已保存') : '未填写';
+    const inp = $('vk-key');
+    if (inp) inp.placeholder = ks.set ? '已保存，留空保持不变' : 'sk-...';
+  }
+
+  function fillProviderSelect() {
+    const sel = $('mp-provider');
+    if (!sel || sel.options.length) return;
+    modelState.providers.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.name;
+      sel.appendChild(opt);
+    });
+  }
+
+  function applyProfilesPayload(j) {
+    modelState.providers = Array.isArray(j.providers) ? j.providers : [];
+    modelState.providerMap = {};
+    modelState.providers.forEach((p) => { modelState.providerMap[p.id] = p; });
+    if (j.protocol) modelState.protocol = j.protocol;
+    modelState.profiles = Array.isArray(j.profiles) ? j.profiles : [];
+    modelState.defaultId = j.default || '';
+    modelState.dashscope = j.dashscope_key || { set: false, hint: '' };
+    fillProviderSelect();
+    renderProviderButtons();
+    renderProfileList();
+    renderVoiceKey();
+  }
+
+  function fillModelForm(p) {
+    modelState.provider = p.provider || 'custom';
+    modelState.models = (p.models || []).slice();
+    modelState.model = p.model || modelState.models[0] || '';
+    $('mp-provider').value = modelState.provider;
+    $('mp-name').value = p.name || '';
+    $('mp-url').value = p.base_url || '';
+    $('mp-protocol').value = modelState.protocol || 'chat/completions';
+    $('mp-key').value = '';
+    $('mp-key').type = 'password';
+    $('mp-key-eye').classList.add('off');
+    $('mp-key').placeholder = p.key_set ? '已保存，留空保持不变' : 'sk-...';
+    $('mp-key-hint').textContent = p.key_set ? (p.key_hint || '已保存') : '未填写';
+    $('mp-delete').classList.toggle('hidden', !modelState.editingId);
+    renderProviderButtons();
+    renderModels();
+    renderProfileList();
+  }
+
+  function selectProfile(id) {
+    const p = modelState.profiles.find((x) => x.id === id);
+    if (!p) return;
+    modelState.editingId = p.id;
+    fillModelForm(p);
+    setModelMsg('', null);
+  }
+
+  function newProfile() {
+    if (!modelState.providers.length) return;
+    modelState.editingId = '';
+    const pres = providerById('qwen');
+    fillModelForm({
+      provider: 'qwen', name: '', base_url: pres.base_url,
+      models: (pres.models || []).slice(),
+      model: pres.default_model || (pres.models || [])[0] || '',
+      key_set: false, key_hint: ''
+    });
+    $('mp-key-hint').textContent = '新档案需要填写 API Key';
+    $('mp-msg').textContent = '';
+    $('mp-msg').className = 'sub set-msg';
+  }
+
+  function chooseProvider(id) {
+    const pres = providerById(id);
+    const prev = modelState.provider;
+    if (id === prev) return;
+    modelState.provider = id;
+    $('mp-provider').value = id;
+    if (!modelState.editingId || $('mp-name').value.trim() === providerById(prev).name) {
+      $('mp-name').value = id === 'custom' ? '' : pres.name;
+    }
+    $('mp-url').value = pres.base_url || '';
+    modelState.models = (pres.models || []).slice();
+    modelState.model = pres.default_model && modelState.models.indexOf(pres.default_model) >= 0
+      ? pres.default_model : (modelState.models[0] || '');
+    renderProviderButtons();
+    renderModels();
+    setModelMsg('', null);
+  }
+
+  async function loadModelProfiles(force) {
+    if (modelState.loaded && !force) return;
+    try {
+      const r = await fetch('profiles', { cache: 'no-store' });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error((j && j.err) || ('HTTP ' + r.status));
+      applyProfilesPayload(j);
+      modelState.loaded = true;
+      if (!modelState.editingId) {
+        const pref = modelState.profiles.find((p) => p.id === modelState.defaultId) || modelState.profiles[0];
+        if (pref) selectProfile(pref.id);
+        else newProfile();
+      }
+    } catch (e) {
+      setModelMsg('加载模型档案失败：' + ((e && e.message) || '网络不通'), false);
+    }
+  }
+
+  function flushPendingModel() {
+    const inp = $('mp-new-model');
+    if (!inp) return;
+    const v = inp.value.trim();
+    if (!v) return;
+    if (modelState.models.indexOf(v) < 0) modelState.models.push(v);
+    modelState.model = v;
+    inp.value = '';
+    renderModels();
+  }
+
+  function collectProfile() {
+    flushPendingModel();
+    const out = {
+      provider: modelState.provider,
+      name: $('mp-name').value.trim(),
+      api_key: $('mp-key').value.trim(),
+      base_url: $('mp-url').value.trim(),
+      protocol: modelState.protocol || 'chat/completions',
+      models: modelState.models.slice(),
+      model: modelState.model
+    };
+    if (modelState.editingId) out.id = modelState.editingId;
+    return out;
+  }
+
+  async function testModelProfile() {
+    if (modelState.busy) return;
+    const payload = collectProfile();
+    const cur = modelState.profiles.find((p) => p.id === modelState.editingId);
+    if (!payload.api_key && !(cur && cur.key_set)) {
+      setModelMsg('先填写 API Key 再测试', false);
+      return;
+    }
+    if (!payload.base_url) { setModelMsg('先填写 Base URL', false); return; }
+    if (!payload.models.length || !payload.model) { setModelMsg('先添加并选一个模型名称', false); return; }
+    modelState.busy = true;
+    $('mp-test').disabled = true;
+    setModelMsg('正在测试连接（不会保存档案）…', null);
+    try {
+      const out = await postJson('profiles/test', payload);
+      const j = out.j || {};
+      if (!out.r.ok || !j.ok) throw new Error(j.err || ('HTTP ' + out.r.status));
+      setModelMsg('连接成功：' + (j.reply || '已收到回复') + '（模型 ' + (j.model || payload.model) +
+        '，' + (j.latency_ms || 0) + ' ms）· 还没保存，点「保存档案」后才会生效', true);
+    } catch (err) {
+      setModelMsg('连接测试失败：' + ((err && err.message) || '未知错误'), false);
+    }
+    modelState.busy = false;
+    $('mp-test').disabled = false;
+  }
+
+  async function saveModelProfile() {
+    if (modelState.busy) return;
+    const payload = collectProfile();
+    const cur = modelState.profiles.find((p) => p.id === modelState.editingId);
+    if (!payload.name) payload.name = providerById(payload.provider).name;
+    if (!payload.api_key && !(cur && cur.key_set)) {
+      setModelMsg('先填写 API Key 再保存', false);
+      return;
+    }
+    if (!payload.base_url) { setModelMsg('先填写 Base URL', false); return; }
+    if (!payload.models.length || !payload.model) { setModelMsg('先添加并选一个模型名称', false); return; }
+    modelState.busy = true;
+    $('mp-save').disabled = true;
+    setModelMsg('正在保存档案…', null);
+    try {
+      const out = await postJson('profiles/save', payload);
+      const j = out.j || {};
+      if (!out.r.ok || !j.ok) throw new Error(j.err || ('HTTP ' + out.r.status));
+      applyProfilesPayload(j);
+      modelState.editingId = j.id || modelState.editingId;
+      const saved = modelState.profiles.find((p) => p.id === modelState.editingId);
+      if (saved) fillModelForm(saved);
+      setModelMsg('档案已保存' + (saved && saved.is_default ? '，当前默认模型：' + saved.name : ''), true);
+      refreshStatus();
+    } catch (err) {
+      setModelMsg('保存失败：' + ((err && err.message) || '未知错误'), false);
+    }
+    modelState.busy = false;
+    $('mp-save').disabled = false;
+  }
+
+  async function deleteModelProfile(id) {
+    const p = modelState.profiles.find((x) => x.id === id);
+    if (!p) return;
+    if (!window.confirm('删除模型档案「' + (p.name || p.provider_name) + '」？')) return;
+    try {
+      const out = await postJson('profiles/delete', { id: id });
+      const j = out.j || {};
+      if (!out.r.ok || !j.ok) throw new Error(j.err || ('HTTP ' + out.r.status));
+      applyProfilesPayload(j);
+      if (modelState.editingId === id) {
+        modelState.editingId = '';
+        const next = modelState.profiles.find((x) => x.id === modelState.defaultId) || modelState.profiles[0];
+        if (next) selectProfile(next.id); else newProfile();
+      } else {
+        renderProfileList();
+      }
+      setModelMsg('档案已删除', true);
+      refreshStatus();
+    } catch (err) {
+      setModelMsg('删除失败：' + ((err && err.message) || '未知错误'), false);
+    }
+  }
+
+  async function setDefaultProfile(id) {
+    try {
+      const out = await postJson('profiles/default', { id: id });
+      const j = out.j || {};
+      if (!out.r.ok || !j.ok) throw new Error(j.err || ('HTTP ' + out.r.status));
+      applyProfilesPayload(j);
+      setModelMsg('已设为默认模型档案', true);
+      refreshStatus();
+    } catch (err) {
+      setModelMsg('设置默认失败：' + ((err && err.message) || '未知错误'), false);
+    }
+  }
+
+  async function saveVoiceKey() {
+    const key = $('vk-key').value.trim();
+    if (!key) { setMsg('vk-msg', '先填 DashScope API Key', false); return; }
+    const btn = $('vk-save');
+    btn.disabled = true;
+    setMsg('vk-msg', '正在保存并重启语音大脑…', null);
+    try {
+      const out = await postJson('voice/key', { DASHSCOPE_API_KEY: key });
+      const j = out.j || {};
+      if (!out.r.ok || !j.ok) throw new Error(j.err || ('HTTP ' + out.r.status));
+      modelState.dashscope = j.dashscope_key || modelState.dashscope;
+      $('vk-key').value = '';
+      renderVoiceKey();
+      setMsg('vk-msg', j.msg || 'DashScope Key 已保存', !j.warn);
+      refreshStatus();
+    } catch (err) {
+      setMsg('vk-msg', '保存失败：' + ((err && err.message) || '未知错误'), false);
+    }
+    btn.disabled = false;
+  }
+
+  function bindEye(btnId, inputId) {
+    const btn = $(btnId), inp = $(inputId);
+    if (!btn || !inp) return;
+    btn.classList.toggle('off', inp.type === 'password');
+    btn.addEventListener('click', () => {
+      if (inp.type === 'password') {
+        inp.type = 'text';
+        btn.classList.remove('off');
+      } else {
+        inp.type = 'password';
+        btn.classList.add('off');
+      }
+    });
+  }
+
   async function loadSettingsTab(force) {
     const chip = $('set-chip');
     if (!service.online) {
@@ -1446,6 +1876,12 @@
         $('set-music-cur').textContent = '当前：' + (j.music_dir || '仅默认歌单 qwDXJ/mp3');
         $('set-music').value = j.music_dir || '';
       }
+      if (j.auto_chat && $('set-auto-chat-enabled')) {
+        $('set-auto-chat-enabled').checked = !!j.auto_chat.enabled;
+        $('set-auto-chat-min').value = j.auto_chat.minutes || 20;
+        $('set-auto-chat-cur').textContent = '当前：' + (j.auto_chat.enabled ?
+          ('开启，安静 ' + (j.auto_chat.minutes || 20) + ' 分钟后主动说话') : '已关闭');
+      }
       chip.textContent = '已连接';
       chip.className = 'route-chip ok';
       setTabState.loaded = true;
@@ -1454,7 +1890,10 @@
       chip.className = 'route-chip warn';
       return;
     }
-    if (service.status) $('set-vol-cur').textContent = '当前：' + volLabel(service.status.vol || 0);
+    if (service.status) {
+      $('set-vol-cur').textContent = '当前：' + volLabel(service.status.vol || 0);
+      renderVolBar(service.status.vol || 0);
+    }
     try {
       const r = await fetch('persona', { cache: 'no-store' });
       const j = await r.json();
@@ -1513,6 +1952,30 @@
       refreshStatus();
     } catch (err) {
       setMsg('set-music-msg', '保存失败：' + ((err && err.message) || '未知错误'), false);
+    }
+  }
+
+  async function saveAutoChat() {
+    if (!service.online) { setMsg('set-auto-chat-msg', '本地服务未启动', false); return; }
+    const enabled = $('set-auto-chat-enabled').checked;
+    const minutes = Number($('set-auto-chat-min').value);
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 180) {
+      setMsg('set-auto-chat-msg', '间隔需要 1–180 分钟', false); return;
+    }
+    setMsg('set-auto-chat-msg', '正在保存…', null);
+    try {
+      const out = await postJson('settings', { auto_chat: { enabled: enabled, minutes: Math.round(minutes) } });
+      if (!out.r.ok || !out.j || !out.j.ok) throw new Error((out.j && out.j.err) || ('HTTP ' + out.r.status));
+      const ac = out.j.auto_chat || { enabled: enabled, minutes: Math.round(minutes) };
+      $('set-auto-chat-enabled').checked = !!ac.enabled;
+      $('set-auto-chat-min').value = ac.minutes;
+      $('set-auto-chat-cur').textContent = '当前：' + (ac.enabled ?
+        ('开启，安静 ' + ac.minutes + ' 分钟后主动说话') : '已关闭');
+      setMsg('set-auto-chat-msg', ac.enabled ?
+        ('已保存：开启，安静 ' + ac.minutes + ' 分钟后主动找话题') : '已保存：关闭自主聊天', true);
+      refreshStatus();
+    } catch (err) {
+      setMsg('set-auto-chat-msg', '保存失败：' + ((err && err.message) || '未知错误'), false);
     }
   }
 
@@ -2028,22 +2491,18 @@
     if (!service.online) { setMsg('set-vol-msg', '本地服务未启动', false); return; }
     const st = service.status || {};
     if (!st.online) { setMsg('set-vol-msg', '板子不在线，等它连上再调', false); return; }
-    const vol = Number(st.vol) || 0;
-    let cmd = '';
-    if (target === 0) {
-      if (vol === 0) { setMsg('set-vol-msg', '现在就是正常音量', true); return; }
-      cmd = vol > 0 ? '小声点' : '大声点';
-    } else if (target > 0) {
-      if (vol >= 1) { setMsg('set-vol-msg', '已经是最大声了', true); return; }
-      cmd = '大声点';
-    } else {
-      if (vol <= -1) { setMsg('set-vol-msg', '已经是最小声了', true); return; }
-      cmd = '小声点';
+    const cur = volPct(st.vol);
+    const want = Number(target);
+    if (isNaN(want)) { setMsg('set-vol-msg', '音量数字不对', false); return; }
+    const nv = Math.max(0, Math.min(100, Math.floor(want / 5) * 5));
+    if (nv === cur) {
+      setMsg('set-vol-msg', nv === 0 ? '已经是静音了' : (nv === 100 ? '已经是最大声了' : '现在就是 ' + volLabel(nv)), true);
+      return;
     }
     try {
-      const j = await postService(cmd);
+      const j = await postServiceJson('volume', { vol: nv });
       const ok = !!(j && j.ok && j.delivered);
-      setMsg('set-vol-msg', ok ? ('已下发「' + cmd + '」，约 0.5 秒后板子回报音量') : ('指令没送到板子（' + cmd + '）'), ok);
+      setMsg('set-vol-msg', ok ? ('已把音量设为 ' + volLabel(nv) + '，约 0.5 秒后板子回报') : ('音量指令没送到板子（目标 ' + volLabel(nv) + '）'), ok);
       refreshStatus();
     } catch (err) {
       setMsg('set-vol-msg', '发送失败：' + ((err && err.message) || '网络不通'), false);
@@ -2097,7 +2556,7 @@
       scrollBottom();
     }
     if (!silent && tab === 'ledger') refreshLedger(true);
-    if (!silent && tab === 'settings') { loadSettingsTab(false); loadReminders(false); loadMemory(); }
+    if (!silent && tab === 'settings') { loadModelProfiles(false); loadSettingsTab(false); loadReminders(false); loadMemory(); }
     if (!silent && tab === 'status') refreshLedger(true);
     if (!silent && tab === 'debug') updateDebugStatus();
   }
@@ -2116,6 +2575,7 @@
       : 'sk-……（只保存在本浏览器 localStorage）';
     $('cloud-model').value = cloud.model || 'qwen-plus-character';
     $('cloud-voice').checked = !!cloud.voice;
+    if ($('set-read-voice')) $('set-read-voice').checked = !!cloud.voice;
     $('cloud-modal').classList.remove('hidden');
     setTimeout(() => { try { keyInput.focus(); } catch (e) {} }, 60);
   }
@@ -2134,6 +2594,7 @@
     cloud.voice = $('cloud-voice').checked;
     store.set(LS.model, cloud.model);
     store.set(LS.voice, cloud.voice ? '1' : '0');
+    if ($('set-read-voice')) $('set-read-voice').checked = !!cloud.voice;
     closeCloudModal();
     applyRouteUI();
     updateStage();
@@ -2278,16 +2739,54 @@
       deleteLedger(btn.dataset.ts);
     });
 
+    document.querySelectorAll('#mp-providers .mp-prov').forEach((b) => {
+      b.addEventListener('click', () => chooseProvider(b.dataset.provider));
+    });
+    $('mp-provider').addEventListener('change', () => chooseProvider($('mp-provider').value));
+    $('mp-new').addEventListener('click', newProfile);
+    $('mp-add-model').addEventListener('click', () => { flushPendingModel(); setModelMsg('', null); });
+    $('mp-new-model').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); flushPendingModel(); setModelMsg('', null); }
+    });
+    $('mp-test').addEventListener('click', testModelProfile);
+    $('mp-save').addEventListener('click', saveModelProfile);
+    $('mp-delete').addEventListener('click', () => {
+      if (modelState.editingId) deleteModelProfile(modelState.editingId);
+    });
+    $('vk-save').addEventListener('click', saveVoiceKey);
+    bindEye('mp-key-eye', 'mp-key');
+    bindEye('vk-eye', 'vk-key');
+    if ($('set-read-voice')) {
+      $('set-read-voice').checked = !!cloud.voice;
+      $('set-read-voice').addEventListener('change', () => {
+        cloud.voice = $('set-read-voice').checked;
+        store.set(LS.voice, cloud.voice ? '1' : '0');
+        if ($('cloud-voice')) $('cloud-voice').checked = cloud.voice;
+      });
+    }
+    $('chat-guide-btn').addEventListener('click', () => {
+      setTab('settings');
+      const el = $('set-models');
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
     $('set-city-form').addEventListener('submit', (e) => { e.preventDefault(); saveCity(); });
     $('set-voice-form').addEventListener('submit', (e) => { e.preventDefault(); saveVoice(); });
     if ($('set-music-form')) $('set-music-form').addEventListener('submit', (e) => { e.preventDefault(); saveMusicDir(); });
+    if ($('set-auto-chat-form')) $('set-auto-chat-form').addEventListener('submit', (e) => { e.preventDefault(); saveAutoChat(); });
     $('set-persona-save').addEventListener('click', () => savePersona(false));
     $('set-persona-reset').addEventListener('click', () => {
       if (window.confirm('恢复成默认的傲娇大小姐人设？当前修改会被覆盖。')) savePersona(true);
     });
     $('set-persona').addEventListener('input', () => { setTabState.personaDirty = true; });
-    document.querySelectorAll('[data-setvol]').forEach((b) => {
-      b.addEventListener('click', () => applyVol(Number(b.dataset.setvol)));
+    document.querySelectorAll('[data-vol-step]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const cur = volPct((service.status || {}).vol);
+        applyVol(cur + Number(b.dataset.volStep));
+      });
+    });
+    document.querySelectorAll('[data-vol-set]').forEach((b) => {
+      b.addEventListener('click', () => applyVol(Number(b.dataset.volSet)));
     });
     $('rem-kind').addEventListener('change', syncRemKind);
     syncRemKind();

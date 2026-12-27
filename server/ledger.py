@@ -4,13 +4,16 @@ store them in ledger.json, and produce tsundere ledger comments.
 """
 import json
 import math
+import os
 import random
 import re
 import threading
 import time
 from pathlib import Path
 
-DATA = Path(__file__).resolve().parent / "ledger.json"
+_DATA_DIR = Path(os.environ.get("QIANQIAN_DATA_DIR") or Path(__file__).resolve().parent)
+_DATA_DIR.mkdir(parents=True, exist_ok=True)
+DATA = _DATA_DIR / "ledger.json"
 _lock = threading.Lock()
 
 CATEGORY_KEYWORDS = [

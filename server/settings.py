@@ -1,12 +1,16 @@
 # -*- coding: utf-8 -*-
 """Persisted runtime settings for 小千千 (city etc.), editable from the web or by voice."""
 import json
+import os
 import threading
 from pathlib import Path
 
-DATA = Path(__file__).resolve().parent / "settings.json"
+_DATA_DIR = Path(os.environ.get("QIANQIAN_DATA_DIR") or Path(__file__).resolve().parent)
+_DATA_DIR.mkdir(parents=True, exist_ok=True)
+DATA = _DATA_DIR / "settings.json"
 _lock = threading.Lock()
-DEFAULTS = {"city": "唐山", "voice": "Cherry", "music_dir": ""}
+DEFAULTS = {"city": "唐山", "voice": "Cherry", "music_dir": "",
+            "auto_chat": "1", "auto_chat_minutes": "20"}
 
 
 def _load():
@@ -80,3 +84,30 @@ def set_music_dir(path):
         d["music_dir"] = path
         _save(d)
         return path
+
+
+def get_auto_chat():
+    d = get_all()
+    enabled = str(d.get("auto_chat", "1")).strip().lower() not in ("0", "false", "off", "no")
+    try:
+        minutes = int(round(float(d.get("auto_chat_minutes", "20"))))
+    except (TypeError, ValueError):
+        minutes = 20
+    return {"enabled": enabled, "minutes": max(1, min(180, minutes))}
+
+
+def set_auto_chat(enabled=None, minutes=None):
+    with _lock:
+        d = _load()
+        if enabled is not None:
+            d["auto_chat"] = "1" if bool(enabled) else "0"
+        if minutes is not None:
+            try:
+                n = int(round(float(minutes)))
+            except (TypeError, ValueError):
+                raise ValueError("自主聊天间隔需要 1–180 分钟")
+            if n < 1 or n > 180:
+                raise ValueError("自主聊天间隔需要 1–180 分钟")
+            d["auto_chat_minutes"] = str(n)
+        _save(d)
+    return get_auto_chat()

@@ -10,6 +10,7 @@ and scripts manage tasks over /reminders/*.
 import calendar
 import datetime as _dt
 import json
+import os
 import random
 import re
 import threading
@@ -21,7 +22,9 @@ try:
 except Exception:  # optional: lunar dates need the pure-python lunardate package
     _LunarDate = None
 
-DATA = Path(__file__).resolve().parent / "reminders.json"
+_DATA_DIR = Path(os.environ.get("QIANQIAN_DATA_DIR") or Path(__file__).resolve().parent)
+_DATA_DIR.mkdir(parents=True, exist_ok=True)
+DATA = _DATA_DIR / "reminders.json"
 _lock = threading.Lock()
 
 SEDENTARY_ID = "care_sedentary"

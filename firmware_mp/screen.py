@@ -151,6 +151,7 @@ _rst = None
 _blk = None
 
 _state = "connect"
+_setup_info = None
 _song_name = ""
 _pos = 0
 _total = 0
@@ -359,6 +360,39 @@ def _text(s, x, y, color):
 
 def _text_c(s, y, color):
     _text(s, (W - 16 * len(s)) // 2, y, color)
+
+
+def _text_scaled(s, x, y, color, scale):
+    fb = _fb
+    glyphs = font16.GLYPHS
+    cx = x
+    for ch in s:
+        bm = glyphs.get(ord(ch))
+        if bm is None:
+            cx += 16 * scale
+            continue
+        for row in range(16):
+            v = (bm[row * 2] << 8) | bm[row * 2 + 1]
+            if not v:
+                continue
+            col = 0
+            while col < 16:
+                if v & (0x8000 >> col):
+                    start = col
+                    while col < 16 and (v & (0x8000 >> col)):
+                        col += 1
+                    if scale == 1:
+                        fb.hline(cx + start, y + row, col - start, color)
+                    else:
+                        fb.fill_rect(cx + start * scale, y + row * scale,
+                                     (col - start) * scale, scale, color)
+                else:
+                    col += 1
+        cx += 16 * scale
+
+
+def _text_scaled_c(s, y, color, scale):
+    _text_scaled(s, (W - 16 * scale * len(s)) // 2, y, color, scale)
 
 
 def _thick_line(x0, y0, x1, y1, thick, color):
@@ -1010,8 +1044,48 @@ def _draw_special_image(img):
             i += 2
 
 
+def _draw_setup():
+    fb = _fb
+    fb.fill(_col(18, 24, 54))
+    if not _setup_info:
+        return
+    ap_ssid, ap_pass, pin, ip = _setup_info
+    acc = _col(255, 214, 102)
+    fg = _col(245, 247, 255)
+    hi = _col(255, 196, 220)
+    _text_c("小千千 WiFi", 4, hi)
+
+    _text("AP", 10, 28, acc)
+    parts = []
+    s = str(ap_ssid)
+    while s and len(parts) < 2:
+        parts.append(s[:13])
+        s = s[13:]
+    if parts:
+        _text(parts[0], 16, 46, fg)
+    if len(parts) > 1:
+        _text(parts[1], 16, 62, fg)
+
+    _text("PASS", 10, 82, acc)
+    p = str(ap_pass)
+    if len(p) > 14:
+        p = p[:14]
+    _text_c(p, 100, fg)
+
+    _text("PIN", 10, 124, acc)
+    pin = str(pin)
+    sc = 2 if len(pin) <= 7 else 1
+    _text_scaled_c(pin, 142, hi, sc)
+
+    _text("URL", 10, 180, acc)
+    _text_c(str(ip), 198, fg)
+
+
 def _draw():
     st = _state
+    if st == "setup":
+        _draw_setup()
+        return
     if st in _SPECIAL_IMAGES:
         _draw_special_image(_SPECIAL_IMAGES[st])
         return
@@ -1096,6 +1170,20 @@ def show(state):
     _glance = 0
     _glance_until = now
     _next_glance = time.ticks_add(now, 5000)
+    _draw()
+    _flush()
+
+
+def show_setup(ap_ssid, ap_pass, pin, ip):
+    """Show SoftAP setup credentials while the provisioning portal is active."""
+    global _state, _state_t, _setup_info, _idle_anim
+    _setup_info = (str(ap_ssid), str(ap_pass), str(pin), str(ip))
+    if not _ready:
+        return
+    _state = "setup"
+    _state_t = time.ticks_ms()
+    _idle_anim = None
+    _set_bl(_BL_FULL)
     _draw()
     _flush()
 

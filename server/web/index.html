@@ -30,7 +30,7 @@
         <span class="pill offline" id="pill-online"><i class="dot"></i><span>连接中…</span></span>
         <span class="pill" id="pill-mode">待机中</span>
         <span class="pill" id="pill-lamp">台灯 关</span>
-        <span class="pill" id="pill-vol">音量 正常</span>
+        <span class="pill" id="pill-vol">音量 适中 50%</span>
         <span class="pill" id="pill-mood">好感 —</span>
       </div>
     </header>
@@ -57,6 +57,14 @@
             <button type="button" class="seg-btn" data-route="cloud">阿里云直连</button>
           </div>
           <span class="route-chip" id="route-chip">检测中…</span>
+        </div>
+
+        <div class="guide-card hidden" id="chat-guide">
+          <div>
+            <b>还没有配置聊天模型</b>
+            <p class="sub">去设置里添加一个模型档案（千问 / DeepSeek / Kimi / 智谱 或自定义），保存并设为默认后就能聊天。</p>
+          </div>
+          <button class="send-btn small" id="chat-guide-btn" type="button">去设置模型</button>
         </div>
 
         <div class="chat" id="chat" aria-live="polite"></div>
@@ -182,7 +190,7 @@
           <div class="stat-tile">
             <div class="stat-label">音量</div>
             <div class="stat-value" id="st-vol">—</div>
-            <div class="stat-sub" id="st-vol-sub">-1 / 0 / +1 三档</div>
+            <div class="stat-sub" id="st-vol-sub">0–100 共 20 档（按键 ±5）</div>
           </div>
           <div class="stat-tile">
             <div class="stat-label">正在播放</div>
@@ -286,62 +294,175 @@
         <div class="card-head">
           <div>
             <h2>设置</h2>
-            <p class="sub">城市、音色、音量、主动关怀提醒、长期记忆、人设；保存后立刻生效，不用重启大脑</p>
+            <p class="sub">两块内容：聊天用哪个模型，以及语音和基础偏好</p>
           </div>
           <span class="route-chip" id="set-chip">未加载</span>
         </div>
 
-        <div class="set-grid">
-          <div class="set-block">
-            <div class="group-title">城市 <span class="group-note" id="set-city-cur">—</span></div>
-            <p class="sub">天气、带伞提醒和屏幕天气图标都跟随这个城市，保存时联网确认城市存在。</p>
-            <form class="set-form" id="set-city-form" autocomplete="off">
-              <input id="set-city" type="text" maxlength="16" placeholder="例如：唐山 / 保定">
-              <button class="send-btn small" type="submit">保存城市</button>
-            </form>
-            <p class="sub set-msg" id="set-city-msg"></p>
-          </div>
-
-          <div class="set-block">
-            <div class="group-title">音色 <span class="group-note" id="set-voice-cur">—</span></div>
-            <p class="sub">小千千说话的声音，下一次合成生效（之前已缓存的句子仍可能是旧音色）。</p>
-            <form class="set-form" id="set-voice-form" autocomplete="off">
-              <select id="set-voice" aria-label="音色"></select>
-              <button class="send-btn small" type="submit">保存音色</button>
-            </form>
-            <p class="sub set-msg" id="set-voice-msg"></p>
-          </div>
-
-          <div class="set-block">
-            <div class="group-title">音乐文件夹 <span class="group-note" id="set-music-cur">—</span></div>
-            <p class="sub">除默认歌单 qwDXJ/mp3 外，再扫描这个文件夹（含子文件夹）里的 mp3/wav/flac 等；多个文件夹用分号隔开，留空恢复只扫默认歌单。</p>
-            <form class="set-form" id="set-music-form" autocomplete="off">
-              <input id="set-music" type="text" maxlength="300" placeholder="例如：D:\Music">
-              <button class="send-btn small" type="submit">保存并扫描</button>
-            </form>
-            <p class="sub set-msg" id="set-music-msg"></p>
-          </div>
-
-          <div class="set-block">
-            <div class="group-title">音量 <span class="group-note" id="set-vol-cur">—</span></div>
-            <p class="sub">通过板子命令调节（-1 / 0 / +1 三档），板子离线时会提示送不到。</p>
-            <div class="btn-row three">
-              <button class="cmd-btn" type="button" data-setvol="-1">小声点</button>
-              <button class="cmd-btn" type="button" data-setvol="0">正常</button>
-              <button class="cmd-btn" type="button" data-setvol="1">大声点</button>
+        <div class="settings-section" id="set-models">
+          <div class="sec-head">
+            <div>
+              <h3>模型</h3>
+              <p class="sub">聊天大模型使用 OpenAI 兼容的 chat/completions 接口；可以保存多个档案，选一个作为默认。</p>
             </div>
-            <p class="sub set-msg" id="set-vol-msg"></p>
           </div>
 
-          <div class="set-block">
-            <div class="group-title">云直连（浏览器本地）</div>
-            <p class="sub">不开本地服务时的备用聊天通道，API Key 只保存在当前浏览器 localStorage，不会写进网页。</p>
-            <div class="btn-row">
-              <button class="ghost-btn" id="set-cloud-open" type="button">打开云直连设置</button>
+          <div class="mp-providers" id="mp-providers" role="group" aria-label="模型服务商">
+            <button type="button" class="mp-prov on" data-provider="qwen">千问</button>
+            <button type="button" class="mp-prov" data-provider="deepseek">DeepSeek</button>
+            <button type="button" class="mp-prov" data-provider="kimi">Kimi</button>
+            <button type="button" class="mp-prov" data-provider="zhipu">智谱</button>
+            <button type="button" class="mp-prov" data-provider="custom">自定义</button>
+          </div>
+
+          <div class="mp-layout">
+            <aside class="mp-side">
+              <div class="mp-side-head">
+                <span class="group-title">模型档案</span>
+                <button class="ghost-btn" id="mp-new" type="button">+ 新建档案</button>
+              </div>
+              <div class="mp-list" id="mp-list"></div>
+            </aside>
+
+            <div class="mp-form">
+              <div class="mp-row">
+                <label class="mp-field" for="mp-provider">服务商
+                  <select id="mp-provider"></select>
+                </label>
+                <label class="mp-field" for="mp-name">档案名称
+                  <input id="mp-name" type="text" maxlength="40" placeholder="例如：千问日常" autocomplete="off">
+                </label>
+              </div>
+
+              <label class="mp-field" for="mp-key">API Key <span class="mp-hint" id="mp-key-hint"></span>
+                <div class="mp-keywrap">
+                  <input id="mp-key" type="password" maxlength="400" placeholder="sk-..." autocomplete="off" spellcheck="false">
+                  <button type="button" class="mp-eye" id="mp-key-eye" aria-label="显示 API Key" title="显示 / 隐藏 API Key">
+                    <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.4 5.2A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.1 4.2"/><path d="M6.2 6.2A17.7 17.7 0 0 0 2 12s3.5 7 10 7c1.1 0 2.1-.2 3.1-.5"/></svg>
+                  </button>
+                </div>
+              </label>
+
+              <label class="mp-field" for="mp-url">Base URL
+                <input id="mp-url" type="text" maxlength="400" placeholder="https://.../v1" autocomplete="off" spellcheck="false">
+              </label>
+
+              <label class="mp-field" for="mp-protocol">接口协议
+                <input id="mp-protocol" type="text" value="chat/completions" readonly>
+              </label>
+
+              <div class="mp-field">
+                <div class="mp-label">模型名称 <span class="mp-hint">点一行设为默认，可添加 / 删除</span></div>
+                <div class="mp-models" id="mp-models"></div>
+                <div class="mp-addrow">
+                  <input id="mp-new-model" type="text" maxlength="80" placeholder="添加模型 ID，例如 deepseek-chat" autocomplete="off" spellcheck="false">
+                  <button class="ghost-btn" id="mp-add-model" type="button">添加</button>
+                </div>
+              </div>
+
+              <div class="mp-actions">
+                <button class="ghost-btn" id="mp-test" type="button">连接测试</button>
+                <button class="send-btn small" id="mp-save" type="button">保存档案</button>
+                <button class="ghost-btn danger hidden" id="mp-delete" type="button">删除档案</button>
+              </div>
+              <p class="sub set-msg" id="mp-msg"></p>
             </div>
           </div>
         </div>
 
+        <div class="settings-section" id="set-basic">
+          <div class="sec-head">
+            <div>
+              <h3>语音与基础</h3>
+              <p class="sub">DashScope Key 只用于语音识别和朗读，和上面的聊天模型分开保存。</p>
+            </div>
+          </div>
+
+          <div class="set-block">
+            <div class="group-title">DashScope API Key <span class="group-note" id="vk-hint">未填写</span></div>
+            <p class="sub">语音识别（听你说话）和朗读（小千千发声）用；保存后会自动重启语音大脑。</p>
+            <div class="set-form">
+              <div class="mp-keywrap">
+                <input id="vk-key" type="password" maxlength="400" placeholder="sk-...（留空保持不变）" autocomplete="off" spellcheck="false">
+                <button type="button" class="mp-eye" id="vk-eye" aria-label="显示 DashScope Key" title="显示 / 隐藏 DashScope Key">
+                  <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.4 5.2A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.1 4.2"/><path d="M6.2 6.2A17.7 17.7 0 0 0 2 12s3.5 7 10 7c1.1 0 2.1-.2 3.1-.5"/></svg>
+                </button>
+              </div>
+              <button class="send-btn small" id="vk-save" type="button">保存 Key</button>
+            </div>
+            <p class="sub set-msg" id="vk-msg"></p>
+          </div>
+
+          <div class="set-grid">
+            <div class="set-block">
+              <div class="group-title">城市 <span class="group-note" id="set-city-cur">—</span></div>
+              <p class="sub">天气、带伞提醒和屏幕天气图标跟随这个城市。</p>
+              <form class="set-form" id="set-city-form" autocomplete="off">
+                <input id="set-city" type="text" maxlength="16" placeholder="例如：唐山 / 保定">
+                <button class="send-btn small" type="submit">保存城市</button>
+              </form>
+              <p class="sub set-msg" id="set-city-msg"></p>
+            </div>
+
+            <div class="set-block">
+              <div class="group-title">音色 <span class="group-note" id="set-voice-cur">—</span></div>
+              <p class="sub">小千千说话的声音，下一次合成生效。</p>
+              <form class="set-form" id="set-voice-form" autocomplete="off">
+                <select id="set-voice" aria-label="音色"></select>
+                <button class="send-btn small" type="submit">保存音色</button>
+              </form>
+              <p class="sub set-msg" id="set-voice-msg"></p>
+            </div>
+
+            <div class="set-block">
+              <div class="group-title">音乐文件夹 <span class="group-note" id="set-music-cur">—</span></div>
+              <p class="sub">除默认歌单 qwDXJ/mp3 外，再扫描这个文件夹里的歌；多个文件夹用分号隔开，留空恢复只扫默认歌单。</p>
+              <form class="set-form" id="set-music-form" autocomplete="off">
+                <input id="set-music" type="text" maxlength="300" placeholder="例如：D:\Music">
+                <button class="send-btn small" type="submit">保存并扫描</button>
+              </form>
+              <p class="sub set-msg" id="set-music-msg"></p>
+            </div>
+
+            <div class="set-block">
+              <div class="group-title">音量 <span class="group-note" id="set-vol-cur">—</span></div>
+              <p class="sub">0 = 静音，50 = 适中，100 = 最大；板载按键 ±5，网页和语音 ±10。</p>
+              <div class="vol-bar" id="set-vol-bar" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              </div>
+              <div class="btn-row vol-row">
+                <button class="cmd-btn" type="button" data-vol-step="-10">小声点 -10</button>
+                <button class="cmd-btn" type="button" data-vol-set="0">静音</button>
+                <button class="cmd-btn" type="button" data-vol-set="50">适中 50</button>
+                <button class="cmd-btn" type="button" data-vol-set="100">最大 100</button>
+                <button class="cmd-btn" type="button" data-vol-step="10">大声点 +10</button>
+              </div>
+              <p class="sub set-msg" id="set-vol-msg"></p>
+            </div>
+
+            <div class="set-block">
+              <div class="group-title">朗读开关</div>
+              <p class="sub">用浏览器本地语音朗读回复（云直连 / 网页直聊时生效）。</p>
+              <label class="check-row"><input type="checkbox" id="set-read-voice" checked> 朗读回复</label>
+            </div>
+
+            <div class="set-block">
+              <div class="group-title">自主聊天 <span class="group-note" id="set-auto-chat-cur">—</span></div>
+              <p class="sub">安静一阵后小千千会自己找话题开口说话（板子在线、醒着、没在放歌才会说；睡觉时不会打扰）。发言会自动同步到网页聊天记录。</p>
+              <form class="set-form" id="set-auto-chat-form" autocomplete="off">
+                <label class="check-row"><input type="checkbox" id="set-auto-chat-enabled"> 开启自主聊天</label>
+                <input id="set-auto-chat-min" type="number" min="1" max="180" step="1" aria-label="安静多久后主动聊天（分钟）">
+                <button class="send-btn small" type="submit">保存设置</button>
+              </form>
+              <p class="sub">间隔单位：分钟（1–180）。</p>
+              <p class="sub set-msg" id="set-auto-chat-msg"></p>
+            </div>
+          </div>
+
+          <details class="more-set">
+            <summary>更多：主动关怀提醒 / 长期记忆 / 人设</summary>
         <div class="set-block spaced" id="rem-care">
           <div class="group-title">主动关怀 · 定时提醒 <span class="group-note" id="rem-note">未加载</span></div>
           <p class="sub">久坐送奶茶和下班拦截由大脑按点主动播报（板子在线且没睡着才会推，屏幕会切到对应表情）；也可以说「每天八点提醒我吃药」「每隔一小时提醒我喝水」「明天早上九点提醒我开会」「农历三月初三提醒我过生日」「我的提醒有哪些」，或在这里添加自己的提醒。日期默认按公历，只有明确说「农历」才按农历算。</p>
@@ -457,6 +578,8 @@
             <button class="send-btn" id="set-persona-save" type="button">保存人设</button>
           </div>
           <p class="sub set-msg" id="set-persona-msg"></p>
+        </div>
+          </details>
         </div>
       </section>
     </main>
